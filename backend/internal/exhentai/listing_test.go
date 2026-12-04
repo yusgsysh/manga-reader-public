@@ -6,11 +6,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/PuerkitoBio/goquery"
 )
 
 // listingHTML renders a minimal listing page whose "Next >" cursor points at
@@ -107,11 +104,7 @@ func TestExtractNextURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc, err := goquery.NewDocumentFromReader(strings.NewReader(tt.html))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := extractNextURL(doc); got != tt.want {
+			if got := extractNextURL([]byte(tt.html)); got != tt.want {
 				t.Errorf("extractNextURL() = %q, want %q", got, tt.want)
 			}
 		})
@@ -150,11 +143,7 @@ var rangemax=80;
 var rangespan=2;
 </script></body></html>`
 
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(navHTML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	nav := parseListingNav(doc)
+	nav := parseListingNav([]byte(navHTML))
 
 	if nav.Prev != "1814200" {
 		t.Errorf("Prev = %q, want %q", nav.Prev, "1814200")
@@ -171,11 +160,7 @@ var rangespan=2;
 }
 
 func TestParseListingNav_Empty(t *testing.T) {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(listingHTML("")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if nav := parseListingNav(doc); nav != (ListingNav{}) {
+	if nav := parseListingNav([]byte(listingHTML(""))); nav != (ListingNav{}) {
 		t.Errorf("parseListingNav() = %+v, want zero value", nav)
 	}
 }

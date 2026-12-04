@@ -8,11 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/PuerkitoBio/goquery"
 
 	"manga-reader/internal/model"
 	"manga-reader/internal/ttl"
@@ -62,40 +59,6 @@ type ListingNav struct {
 	RangeMin  int    `json:"range_min"`
 	RangeMax  int    `json:"range_max"`
 	RangeSpan int    `json:"range_span"`
-}
-
-func extractNextURL(doc *goquery.Document) string {
-	// Prefer the stable ids/rel the site exposes; fall back to the label text.
-	for _, selector := range []string{"a#unext", "a#dnext", `a[rel="next"]`} {
-		if href, ok := doc.Find(selector).First().Attr("href"); ok && href != "" {
-			return href
-		}
-	}
-	var nextURL string
-	doc.Find("a").Each(func(i int, s *goquery.Selection) {
-		if nextURL == "" && s.Text() == "Next >" {
-			nextURL, _ = s.Attr("href")
-		}
-	})
-	return nextURL
-}
-
-// parseListingNav extracts the Jump/Seek navigation metadata from a listing
-// page's inline script. Listings without a navigation bar (e.g. an empty
-// watched feed, the popular page) yield the zero value.
-func parseListingNav(doc *goquery.Document) ListingNav {
-	script := doc.Find("script").Text()
-
-	nav := ListingNav{
-		Prev:    cursorFromURL(matchGroup(prevURLReg, script)),
-		Next:    cursorFromURL(matchGroup(nextURLReg, script)),
-		MinDate: matchGroup(minDateReg, script),
-		MaxDate: matchGroup(maxDateReg, script),
-	}
-	nav.RangeMin = atoiOrZero(matchGroup(rangeMinReg, script))
-	nav.RangeMax = atoiOrZero(matchGroup(rangeMaxReg, script))
-	nav.RangeSpan = atoiOrZero(matchGroup(rangeSpanReg, script))
-	return nav
 }
 
 func matchGroup(re *regexp.Regexp, s string) string {
@@ -180,26 +143,35 @@ func setListingCursor(firstURL string, page int, u string) {
 	}
 }
 
-// fetchListingDoc returns the parsed document for the given 0-indexed page of a
+// fetchListingPage returns the scanned page for the given 0-indexed page of a
 // cursor-paginated listing. Cursors discovered while walking are cached so a
-// later request for the next page can jump straight to it.
-func fetchListingDoc(ctx context.Context, client *http.Client, firstURL string, page int) (*goquery.Document, error) {
-	if page <= 0 {
-		doc, err := httpGetDoc(ctx, client, firstURL)
+// later request for the next page can jump straight to it. Each fetched page
+// is tokenized once; the final page's scan is reused by the caller for results
+// and navigation.
+func fetchListingPage(ctx context.Context, client *http.Client, firstURL string, page int, search bool) (listPageScan, error) {
+	fetch := func(target string) (listPageScan, error) {
+		data, err := httpGetPage(ctx, client, target)
 		if err != nil {
-			return nil, err
+			return listPageScan{}, err
 		}
-		setListingCursor(firstURL, 1, extractNextURL(doc))
-		return doc, nil
+		return scanListPage(data, search), nil
+	}
+	if page <= 0 {
+		p, err := fetch(firstURL)
+		if err != nil {
+			return listPageScan{}, err
+		}
+		setListingCursor(firstURL, 1, p.nextURL)
+		return p, nil
 	}
 
 	if next, ok := getListingCursor(firstURL, page); ok {
-		doc, err := httpGetDoc(ctx, client, next)
+		p, err := fetch(next)
 		if err != nil {
-			return nil, err
+			return listPageScan{}, err
 		}
-		setListingCursor(firstURL, page+1, extractNextURL(doc))
-		return doc, nil
+		setListingCursor(firstURL, page+1, p.nextURL)
+		return p, nil
 	}
 
 	// No cached cursor for this page: walk from the first page, caching as we go.
@@ -211,29 +183,29 @@ func fetchListingDoc(ctx context.Context, client *http.Client, firstURL string, 
 	// from the last reached cursor instead of restarting.
 	const walkBudget = 90 * time.Second
 	deadline := time.Now().Add(walkBudget)
-	doc, err := httpGetDoc(ctx, client, firstURL)
+	p, err := fetch(firstURL)
 	if err != nil {
-		return nil, err
+		return listPageScan{}, err
 	}
-	setListingCursor(firstURL, 1, extractNextURL(doc))
+	setListingCursor(firstURL, 1, p.nextURL)
 	for i := 1; i <= page; i++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return listPageScan{}, err
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("listing walk exceeded %s budget at page %d", walkBudget, i)
+			return listPageScan{}, fmt.Errorf("listing walk exceeded %s budget at page %d", walkBudget, i)
 		}
 		next, ok := getListingCursor(firstURL, i)
 		if !ok {
-			return nil, errNoNextPage
+			return listPageScan{}, errNoNextPage
 		}
-		doc, err = httpGetDoc(ctx, client, next)
+		p, err = fetch(next)
 		if err != nil {
-			return nil, err
+			return listPageScan{}, err
 		}
-		setListingCursor(firstURL, i+1, extractNextURL(doc))
+		setListingCursor(firstURL, i+1, p.nextURL)
 	}
-	return doc, nil
+	return p, nil
 }
 
 func ScrapeGalleryList(ctx context.Context, client *http.Client, listURL string, page int, categories []string, opts *SearchOptions, navOpts *ListingNavOptions) (results []model.SearchResult, nav ListingNav, err error) {
@@ -254,7 +226,7 @@ func ScrapeGalleryList(ctx context.Context, client *http.Client, listURL string,
 	navOpts.Apply(existing)
 	u.RawQuery = existing.Encode()
 
-	doc, err := fetchListingDoc(ctx, client, u.String(), page)
+	p, err := fetchListingPage(ctx, client, u.String(), page, false)
 	if err != nil {
 		if errors.Is(err, errNoNextPage) {
 			return []model.SearchResult{}, ListingNav{}, nil
@@ -262,201 +234,9 @@ func ScrapeGalleryList(ctx context.Context, client *http.Client, listURL string,
 		return nil, ListingNav{}, err
 	}
 
-	results, err = parseGalleryListResults(doc)
-	if err != nil && err.Error() == "empty gallery list" {
-		return []model.SearchResult{}, parseListingNav(doc), nil
+	results, ok := p.selected()
+	if !ok {
+		return []model.SearchResult{}, p.nav, nil
 	}
-	if err != nil {
-		return nil, ListingNav{}, err
-	}
-	return results, parseListingNav(doc), nil
-}
-
-func parseGalleryListResults(doc *goquery.Document) ([]model.SearchResult, error) {
-	table := doc.Find("table.itg.gltc > tbody > tr")
-	isThumbnail := false
-	isExtended := false
-	if table.Length() == 0 {
-		table = doc.Find("table.itg.gltm > tbody > tr")
-		isThumbnail = true
-	}
-	if table.Length() == 0 {
-		table = doc.Find("table.itg.glte > tbody > tr")
-		isExtended = true
-	}
-	if table.Length() == 0 {
-		return nil, fmt.Errorf("empty gallery list")
-	}
-
-	results := make([]model.SearchResult, 0, table.Length())
-
-	table.Each(func(i int, s *goquery.Selection) {
-		var gURL, cat, title, cover, upTime, uploader, pagesStr string
-		var tags []string
-		var stars string
-
-		switch {
-		case isExtended:
-			gl1e := s.Find("td.gl1e")
-			if gl1e.Length() == 0 {
-				return
-			}
-			gl2e := s.Find("td.gl2e")
-			if gl2e.Length() == 0 {
-				return
-			}
-
-			gl3e := gl2e.Find("div.gl3e")
-			cat = gl3e.Find("div.cn").Text()
-
-			gl3e.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			stars, _ = gl3e.Find("div.ir").Attr("style")
-
-			gl3e.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl3e.Find("div > a").Each(func(i int, a *goquery.Selection) {
-				href, _ := a.Attr("href")
-				if strings.Contains(href, "/uploader/") && uploader == "" {
-					uploader = a.Text()
-				}
-			})
-
-			coverImg := gl1e.Find("img")
-			cover = coverImg.AttrOr("src", "")
-
-			gl2e.Find("a").Each(func(i int, a *goquery.Selection) {
-				href, _ := a.Attr("href")
-				if strings.Contains(href, "/g/") && gURL == "" {
-					gURL = href
-				}
-			})
-
-			gl4e := gl2e.Find("div.gl4e.glname")
-			title = gl4e.Find("div.glink").Text()
-			gl4e.Find("table tr").Each(func(i int, s *goquery.Selection) {
-				s.Find("div").Each(func(i int, s *goquery.Selection) {
-					tag := s.AttrOr("title", "")
-					if tag == "" {
-						tag = s.Text()
-					}
-					if tag != "" {
-						tags = append(tags, tag)
-					}
-				})
-			})
-		case isThumbnail:
-			gl3m := s.Find("td.gl3m.glname")
-			if gl3m.Length() == 0 {
-				return
-			}
-			a := gl3m.Find("a")
-			gURL, _ = a.Attr("href")
-			title = a.Find("div.glink").Text()
-
-			gl1m := s.Find("td.gl1m")
-			cat = gl1m.Find("div.cs").Text()
-
-			gl2m := s.Find("td.gl2m")
-			stars, _ = gl2m.Find("div.ir").Attr("style")
-
-			gl2m.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			gl2m.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl5m := s.Find("td.gl5m")
-			uploader = gl5m.Find("div:first-child > a").Text()
-
-			coverImg := gl2m.Find("div.glthumb img")
-			cover = coverImg.AttrOr("data-src", "")
-			if cover == "" {
-				cover = coverImg.AttrOr("src", "")
-			}
-		default:
-			gl3c := s.Find("td.gl3c.glname")
-			if gl3c.Length() == 0 {
-				return
-			}
-			a := gl3c.Find("a")
-			gURL, _ = a.Attr("href")
-			title = a.Find("div.glink").Text()
-			a.Find("div.gt").Each(func(i int, s *goquery.Selection) {
-				tags = append(tags, s.AttrOr("title", s.Text()))
-			})
-
-			gl1c := s.Find("td.gl1c")
-			cat = gl1c.Find("div.cn").Text()
-
-			gl2c := s.Find("td.gl2c")
-			stars, _ = gl2c.Find("div.ir").Attr("style")
-
-			gl2c.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			gl2c.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl4c := s.Find("td.gl4c")
-			uploader = gl4c.Find("div:first-child > a").Text()
-
-			coverImg := gl2c.Find("div.glthumb img")
-			cover = coverImg.AttrOr("data-src", "")
-			if cover == "" {
-				cover = coverImg.AttrOr("src", "")
-			}
-		}
-
-		pagesStr = strings.TrimSuffix(pagesStr, " pages")
-		pagesNum, _ := strconv.Atoi(pagesStr)
-
-		domain, gId, gToken := ParseGalleryURL(gURL)
-		gIdNum, _ := strconv.Atoi(gId)
-
-		results = append(results, model.SearchResult{
-			Domain:    domain,
-			GalleryID: gIdNum,
-			Token:     gToken,
-			Cat:       cat,
-			Cover:     cover,
-			Posted:    upTime,
-			Rating:    ParseStars(stars),
-			URL:       gURL,
-			Title:     title,
-			Tags:      tags,
-			Uploader:  uploader,
-			Pages:     pagesNum,
-		})
-	})
-	return results, nil
+	return results, p.nav, nil
 }

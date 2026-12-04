@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PuerkitoBio/goquery"
-
 	"manga-reader/internal/model"
 )
 
@@ -121,17 +119,17 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 	u.RawQuery = q.Encode()
 	firstURL := u.String()
 
-	doc, err := fetchListingDoc(ctx, client, firstURL, page)
+	p, err := fetchListingPage(ctx, client, firstURL, page, true)
 	if err != nil {
 		if errors.Is(err, errNoNextPage) {
 			if page == 0 {
 				return 0, []model.SearchResult{}, ListingNav{}, nil
 			}
-			firstDoc, ferr := httpGetDoc(ctx, client, firstURL)
+			firstPage, ferr := scanFirstSearchPage(ctx, client, firstURL)
 			if ferr != nil {
 				return 0, nil, ListingNav{}, ferr
 			}
-			total, ok := parseSearchTotal(firstDoc)
+			total, ok := firstPage.searchTotal, firstPage.searchTotalOK
 			if !ok || total == 0 {
 				return 0, []model.SearchResult{}, ListingNav{}, nil
 			}
@@ -140,16 +138,15 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 		return 0, nil, ListingNav{}, err
 	}
 
-	noHits := doc.Find("body > div.ido > div:nth-child(2) > p").Text()
-	if noHits != "" {
+	if p.noHits != "" {
 		// A "no results" page is a successful empty outcome, not an error.
 		return 0, []model.SearchResult{}, ListingNav{}, nil
 	}
 
-	total, ok := parseSearchTotal(doc)
+	total, ok := p.searchTotal, p.searchTotalOK
 	if !ok && page > 0 {
-		if firstDoc, ferr := httpGetDoc(ctx, client, firstURL); ferr == nil {
-			total, ok = parseSearchTotal(firstDoc)
+		if firstPage, ferr := scanFirstSearchPage(ctx, client, firstURL); ferr == nil {
+			total, ok = firstPage.searchTotal, firstPage.searchTotalOK
 		}
 	}
 	if !ok {
@@ -159,219 +156,19 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 		return 0, []model.SearchResult{}, ListingNav{}, nil
 	}
 
-	results, err = parseSearchResults(doc)
-	if err != nil {
-		return 0, nil, ListingNav{}, err
+	results, ok = p.selected()
+	if !ok {
+		return 0, nil, ListingNav{}, fmt.Errorf("empty results table")
 	}
-	return total, results, parseListingNav(doc), nil
+	return total, results, p.nav, nil
 }
 
-// parseSearchTotal extracts the total result count from a search results page.
-func parseSearchTotal(doc *goquery.Document) (int, bool) {
-	foundResults := doc.Find("body > div.ido > div:nth-child(2) > div.searchtext > p").Text()
-	matches := foundReg.FindStringSubmatch(foundResults)
-	if len(matches) == 0 {
-		if foundThousandsReg.MatchString(foundResults) {
-			return 9999, true
-		}
-		return 0, false
-	}
-	totalStr := strings.ReplaceAll(matches[1], ",", "")
-	total, err := strconv.Atoi(totalStr)
+// scanFirstSearchPage re-reads the first results page (from the short-lived
+// body cache) for its result count when a later page omitted the banner.
+func scanFirstSearchPage(ctx context.Context, client *http.Client, firstURL string) (listPageScan, error) {
+	data, err := httpGetPage(ctx, client, firstURL)
 	if err != nil {
-		return 0, false
+		return listPageScan{}, err
 	}
-	return total, true
-}
-
-func parseSearchResults(doc *goquery.Document) ([]model.SearchResult, error) {
-	table := doc.Find("table.itg.gltc > tbody > tr")
-	isThumbnail := false
-	isExtended := false
-	if table.Length() == 0 {
-		table = doc.Find("table.itg.gltm > tbody > tr")
-		isThumbnail = true
-	}
-	if table.Length() == 0 {
-		table = doc.Find("table.itg.glte > tbody > tr")
-		isExtended = true
-	}
-	if table.Length() == 0 {
-		table = doc.Find("body > div.ido > div:nth-child(2) > table > tbody > tr")
-	}
-	if table.Length() == 0 {
-		return nil, fmt.Errorf("empty results table")
-	}
-
-	results := make([]model.SearchResult, 0, table.Length())
-
-	table.Each(func(i int, s *goquery.Selection) {
-		var gURL, cat, title, cover, upTime, uploader, pagesStr string
-		var tags []string
-		var stars string
-
-		switch {
-		case isExtended:
-			gl1e := s.Find("td.gl1e")
-			if gl1e.Length() == 0 {
-				return
-			}
-			gl2e := s.Find("td.gl2e")
-			if gl2e.Length() == 0 {
-				return
-			}
-
-			gl3e := gl2e.Find("div.gl3e")
-			cat = gl3e.Find("div.cn").Text()
-
-			gl3e.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			stars, _ = gl3e.Find("div.ir").Attr("style")
-
-			gl3e.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl3e.Find("div > a").Each(func(i int, a *goquery.Selection) {
-				href, _ := a.Attr("href")
-				if strings.Contains(href, "/uploader/") && uploader == "" {
-					uploader = a.Text()
-				}
-			})
-
-			coverImg := gl1e.Find("img")
-			cover = coverImg.AttrOr("src", "")
-
-			gl2e.Find("a").Each(func(i int, a *goquery.Selection) {
-				href, _ := a.Attr("href")
-				if strings.Contains(href, "/g/") && gURL == "" {
-					gURL = href
-				}
-			})
-
-			gl4e := gl2e.Find("div.gl4e.glname")
-			title = gl4e.Find("div.glink").Text()
-			gl4e.Find("table tr").Each(func(i int, s *goquery.Selection) {
-				s.Find("div").Each(func(i int, s *goquery.Selection) {
-					tag := s.AttrOr("title", "")
-					if tag == "" {
-						tag = s.Text()
-					}
-					if tag != "" {
-						tags = append(tags, tag)
-					}
-				})
-			})
-		case isThumbnail:
-			gl3m := s.Find("td.gl3m.glname")
-			if gl3m.Length() == 0 {
-				return
-			}
-			a := gl3m.Find("a")
-			gURL, _ = a.Attr("href")
-			title = a.Find("div.glink").Text()
-
-			gl1m := s.Find("td.gl1m")
-			cat = gl1m.Find("div.cs").Text()
-
-			gl2m := s.Find("td.gl2m")
-			stars, _ = gl2m.Find("div.ir").Attr("style")
-
-			gl2m.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			gl2m.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl5m := s.Find("td.gl5m")
-			uploader = gl5m.Find("div:first-child > a").Text()
-
-			coverImg := gl2m.Find("div.glthumb img")
-			cover = coverImg.AttrOr("data-src", "")
-			if cover == "" {
-				cover = coverImg.AttrOr("src", "")
-			}
-		default:
-			gl3c := s.Find("td.gl3c.glname")
-			if gl3c.Length() == 0 {
-				return
-			}
-			a := gl3c.Find("a")
-			gURL, _ = a.Attr("href")
-			title = a.Find("div.glink").Text()
-			a.Find("div.gt").Each(func(i int, s *goquery.Selection) {
-				tags = append(tags, s.AttrOr("title", s.Text()))
-			})
-
-			gl1c := s.Find("td.gl1c")
-			cat = gl1c.Find("div.cn").Text()
-
-			gl2c := s.Find("td.gl2c")
-			stars, _ = gl2c.Find("div.ir").Attr("style")
-
-			gl2c.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-					if upTime == "" {
-						upTime = text
-					}
-				}
-			})
-			gl2c.Find("div").Each(func(i int, s *goquery.Selection) {
-				text := s.Text()
-				if len(text) > 6 && text[len(text)-6:] == " pages" {
-					pagesStr = text
-				}
-			})
-
-			gl4c := s.Find("td.gl4c")
-			uploader = gl4c.Find("div:first-child > a").Text()
-
-			coverImg := gl2c.Find("div.glthumb img")
-			cover = coverImg.AttrOr("data-src", "")
-			if cover == "" {
-				cover = coverImg.AttrOr("src", "")
-			}
-		}
-
-		pagesStr = strings.TrimSuffix(pagesStr, " pages")
-		pagesNum, _ := strconv.Atoi(pagesStr)
-
-		domain, gId, gToken := ParseGalleryURL(gURL)
-		gIdNum, _ := strconv.Atoi(gId)
-
-		results = append(results, model.SearchResult{
-			Domain:    domain,
-			GalleryID: gIdNum,
-			Token:     gToken,
-			Cat:       cat,
-			Cover:     cover,
-			Posted:    upTime,
-			Rating:    ParseStars(stars),
-			URL:       gURL,
-			Title:     title,
-			Tags:      tags,
-			Uploader:  uploader,
-			Pages:     pagesNum,
-		})
-	})
-	return results, nil
+	return scanListPage(data, true), nil
 }
