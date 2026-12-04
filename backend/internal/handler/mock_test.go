@@ -100,7 +100,7 @@ func mockGalleryDetailHTML(gid int, title string, pageCount int) string {
 <div id="gj">%s JPN</div>
 <div id="gdc"><div>Doujinshi</div></div>
 <div id="gdn"><a>testuploader</a></div>
-<div id="gdd"><table><tbody>
+<div id="gdd"><table>
 	<tr><td class="gdt1">Posted:</td><td class="gdt2">2024-01-01 00:00</td></tr>
 	<tr><td class="gdt1">Parent:</td><td class="gdt2"><a></a></td></tr>
 	<tr><td class="gdt1">Visible:</td><td class="gdt2">Yes</td></tr>
@@ -108,11 +108,11 @@ func mockGalleryDetailHTML(gid int, title string, pageCount int) string {
 	<tr><td class="gdt1">Size:</td><td class="gdt2">10.5 MB</td></tr>
 	<tr><td class="gdt1">Length:</td><td class="gdt2">%d pages</td></tr>
 	<tr><td class="gdt1">Favorited:</td><td class="gdt2">123 times</td></tr>
-</tbody></table></div>
+</table></div>
 <div id="rating_count">456</div>
 <div id="rating_label">Average: 4.50</div>
 <p class="g2 gsp"><a href="#" onclick="return popUp('https://exhentai.org/gallerytorrents.php?gid=%d&amp;t=abc',610,590)">Torrent Download (1)</a></p>
-<div id="taglist"><table><tbody>%s</tbody></table></div>
+<div id="taglist"><table>%s</table></div>
 <div class="gpc">Showing 1 - %d of %d images</div>
 <div id="gdt">%s</div>
 </body></html>`, title, title, pageCount, gid, tagsHTML.String(), pageCount, pageCount, pageLinks.String())

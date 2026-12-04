@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -93,6 +94,35 @@ func TestParseGalleryDetailClassifiesAuthPages(t *testing.T) {
 				t.Fatalf("class = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestParseGalleryDetailWithoutTbody covers upstream pages that omit the
+// implicit <tbody> element. Browsers insert it while parsing, so the old
+// goquery selectors matched, but the streaming tokenizer sees the raw source and
+// must not depend on it.
+func TestParseGalleryDetailWithoutTbody(t *testing.T) {
+	page := strings.ReplaceAll(detailsHTML(3), "<tbody>", "")
+	page = strings.ReplaceAll(page, "</tbody>", "")
+
+	detail, class := parseGalleryDetail("https://e-hentai.org/g/123456/abcdef1234/", []byte(page))
+	if class != detailOK {
+		t.Fatalf("class = %d, want detailOK", class)
+	}
+	if detail.Length != 24 {
+		t.Errorf("Length = %d, want 24", detail.Length)
+	}
+	if detail.Favorited != 99 {
+		t.Errorf("Favorited = %d, want 99", detail.Favorited)
+	}
+	if detail.Posted != "2024-01-02 03:04" || detail.Language != "Japanese" || detail.Translated != "TR" {
+		t.Errorf("metadata = posted %q language %q translated %q", detail.Posted, detail.Language, detail.Translated)
+	}
+	if len(detail.Tags) != 3 {
+		t.Fatalf("tags = %d, want 3", len(detail.Tags))
+	}
+	if detail.Tags[0].Namespace != "artist" || detail.Tags[0].Name != "tag-0" {
+		t.Errorf("tag[0] = %+v", detail.Tags[0])
 	}
 }
 

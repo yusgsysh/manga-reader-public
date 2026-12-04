@@ -203,7 +203,9 @@ func parseGalleryDetail(galleryURL string, data []byte) (model.GalleryDetail, ga
 				gdcDivDiv = depth
 			case tag == "a" && childOf("gdn") && gdnAnchor == 0:
 				gdnAnchor = depth
-			case tag == "td" && classHas(class, "gdt2") && inID("gdd") && inTag("tbody"):
+			// Upstream omits <tbody>; a DOM parser inserts it, but the
+			// tokenizer sees the raw source, so match the table instead.
+			case tag == "td" && classHas(class, "gdt2") && inID("gdd") && inTag("table"):
 				if cellDepth == 0 {
 					cellDepth = depth
 					cellFull.Reset()
@@ -220,11 +222,11 @@ func parseGalleryDetail(galleryURL string, data []byte) (model.GalleryDetail, ga
 				inTagList = true
 				tagListDep = depth
 				tagListTag = tag
-			case tag == "tr" && inTagList && inTag("tbody"):
+			case tag == "tr" && inTagList && inTag("table"):
 				tdIndex = 0
 				ns.Reset()
 				anchorDep = 0
-			case tag == "td" && inTagList && inTag("tbody"):
+			case tag == "td" && inTagList && inTag("table"):
 				tdIndex++
 			case tag == "a" && inTagList && tdIndex >= 2 && anchorDep == 0:
 				anchorDep = depth
@@ -355,8 +357,8 @@ func parseGalleryDetail(galleryURL string, data []byte) (model.GalleryDetail, ga
 	language := strings.TrimSpace(gddNoSpan[3])
 	translated := gddSpan[3]
 	fileSize := gddCells[4]
-	length, _ := strconv.Atoi(strings.TrimSuffix(gddCells[5], " pages"))
-	favorited, _ := strconv.Atoi(strings.TrimSuffix(gddCells[6], " times"))
+	length := parseSuffixCount(gddCells[5], "page")
+	favorited := parseSuffixCount(gddCells[6], "time")
 	ratingCount, _ := strconv.Atoi(strings.TrimSpace(ratingCnt.String()))
 	ratingStr := strings.TrimSpace(strings.TrimPrefix(ratingBuf.String(), "Average: "))
 	rating, _ := strconv.ParseFloat(ratingStr, 64)
@@ -405,6 +407,16 @@ func parseGalleryDetail(galleryURL string, data []byte) (model.GalleryDetail, ga
 		TorrentCount: torrentCount,
 		Tags:         tags,
 	}, class
+}
+
+// parseSuffixCount reads a metadata value such as "24 pages" or "1 page".
+// Upstream omits the plural suffix for a count of one.
+func parseSuffixCount(raw, unit string) int {
+	value := strings.TrimSpace(raw)
+	value = strings.TrimSuffix(value, " "+unit+"s")
+	value = strings.TrimSuffix(value, " "+unit)
+	n, _ := strconv.Atoi(strings.TrimSpace(value))
+	return n
 }
 
 func classHas(class, want string) bool {
