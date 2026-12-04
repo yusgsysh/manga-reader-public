@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/PuerkitoBio/goquery"
 )
 
 func TestExtractGalleryPages_ThumbnailSprite(t *testing.T) {
@@ -18,11 +16,7 @@ func TestExtractGalleryPages_ThumbnailSprite(t *testing.T) {
 	<a href="https://exhentai.org/s/ccc/1-3"><div><div>Page 3</div></div></a>
 	</div></body></html>`
 
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pageURLs, thumbnails := extractGalleryPages(doc)
+	pageURLs, thumbnails := extractGalleryPages([]byte(html))
 
 	if len(pageURLs) != 3 {
 		t.Fatalf("pageURLs = %d, want 3", len(pageURLs))
@@ -141,5 +135,39 @@ func TestScrapeGalleryTotal(t *testing.T) {
 	t.Cleanup(bad.Close)
 	if _, err := ScrapeGalleryTotal(t.Context(), bad.Client(), bad.URL+"/g/1/tok/"); err == nil {
 		t.Error("missing .gpc counter should error")
+	}
+}
+
+func TestParseGalleryDocumentEdges(t *testing.T) {
+	data := []byte(`<html><body>
+<div class="gpc">Showing 1 - 3 of 1,234 images</div>
+<div id="gdt">
+<a href="https://exhentai.org/s/a/1-1?x=1&amp;y=2"><div><div style="width:200px;height:282px;background:transparent url(https://cdn.example/1-0.webp) --200px --4px no-repeat"></div></div></a>
+<a href="https://exhentai.org/s/b/1-2"><div><div>no style</div></div></a>
+<a href=""><div><div style="width:1px;height:1px;background:url(x) 0 0"></div></div></a>
+<a href="https://exhentai.org/s/c/1-3"><div><div style="width:4px;height:4px;background:url(y) -4px 0"></div></div>
+</div></body></html>`)
+	total, urls, thumbs := parseGalleryDocument(data)
+	if total != 1234 {
+		t.Fatalf("total = %d, want 1234", total)
+	}
+	if len(urls) != 3 || len(thumbs) != 3 {
+		t.Fatalf("urls=%d thumbs=%d, want 3/3", len(urls), len(thumbs))
+	}
+	if urls[0] != "https://exhentai.org/s/a/1-1?x=1&y=2" {
+		t.Errorf("url[0] = %q, want entity-decoded href", urls[0])
+	}
+	// The escaped --200px --4px does not match the sprite regex, so the first
+	// anchor keeps an empty thumbnail just like a missing style.
+	if thumbs[0].SpriteURL != "" {
+		t.Errorf("thumbs[0] = %+v, want empty", thumbs[0])
+	}
+	if thumbs[1].SpriteURL != "" {
+		t.Errorf("thumbs[1] = %+v, want empty", thumbs[1])
+	}
+	// The final anchor has no end tag; the next start/new anchor and EOF must
+	// still flush it.
+	if thumbs[2].X != 4 || thumbs[2].Width != 4 || thumbs[2].Height != 4 {
+		t.Errorf("thumbs[2] = %+v, want x=4 w=4 h=4", thumbs[2])
 	}
 }

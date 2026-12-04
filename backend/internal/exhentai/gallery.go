@@ -11,8 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 
+	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/model"
 )
 
@@ -39,20 +40,23 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 	return value.(model.GalleryDetail), nil
 }
 
-// extractGalleryPages collects gallery page links and their sprite thumbnail
-// geometry from a gallery document.
-// Returns page URLs and their corresponding thumbnail geometries in parallel slices.
-func extractGalleryPages(doc *goquery.Document) (pageURLs []string, thumbnails []model.GalleryPageThumb) {
-	doc.Find("#gdt > a").Each(func(i int, s *goquery.Selection) {
-		href, _ := s.Attr("href")
-		if href == "" {
+// parseGalleryDocument extracts the .gpc image total, the page links under
+// #gdt and their sprite thumbnail geometry in one streaming pass.
+func parseGalleryDocument(data []byte) (total int, pageURLs []string, thumbnails []model.GalleryPageThumb) {
+	s := htmlscan.New(data)
+	var gpc strings.Builder
+	anchorActive := false
+	anchorDepth := 0
+	anchorStyle := ""
+	anchorHasThumb := false
+
+	finishAnchor := func() {
+		if !anchorActive {
 			return
 		}
-		pageURLs = append(pageURLs, href)
 		var thumb model.GalleryPageThumb
-		hasThumb := false
-		if style, ok := s.Find("div[style]").First().Attr("style"); ok {
-			if m := pageThumbStyleReg.FindStringSubmatch(style); len(m) == 6 {
+		if anchorHasThumb {
+			if m := pageThumbStyleReg.FindStringSubmatch(anchorStyle); len(m) == 6 {
 				w, _ := strconv.Atoi(m[1])
 				h, _ := strconv.Atoi(m[2])
 				posX, _ := strconv.Atoi(m[4])
@@ -64,26 +68,67 @@ func extractGalleryPages(doc *goquery.Document) (pageURLs []string, thumbnails [
 					Width:     w,
 					Height:    h,
 				}
-				hasThumb = true
 			}
 		}
-		if hasThumb {
-			thumbnails = append(thumbnails, thumb)
-		} else {
-			thumbnails = append(thumbnails, model.GalleryPageThumb{})
+		thumbnails = append(thumbnails, thumb)
+		anchorActive = false
+	}
+
+	for s.Next() {
+		tok := s.Token()
+		switch tok.Type {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			if tok.Tag == "a" && s.ParentIDIs("gdt") {
+				finishAnchor()
+				href, _ := tok.Attr("href")
+				if href == "" {
+					continue
+				}
+				pageURLs = append(pageURLs, href)
+				anchorActive = true
+				anchorDepth = s.Depth()
+				anchorStyle = ""
+				anchorHasThumb = false
+				continue
+			}
+			if anchorActive && tok.Tag == "div" && !anchorHasThumb {
+				if style, ok := tok.Attr("style"); ok {
+					anchorStyle = style
+					anchorHasThumb = true
+				}
+			}
+			if htmlscan.HasClass(tok.Class(), "gpc") {
+				gpc.Reset()
+			}
+		case html.EndTagToken:
+			if anchorActive && tok.Tag == "a" && s.Depth()+1 == anchorDepth {
+				finishAnchor()
+			}
+		case html.TextToken:
+			if s.InClass("gpc") {
+				gpc.WriteString(tok.Text)
+			}
 		}
-	})
-	return
+	}
+	finishAnchor()
+
+	if m := numReg.FindStringSubmatch(gpc.String()); len(m) >= 3 {
+		raw := strings.ReplaceAll(m[2], ",", "")
+		total, _ = strconv.Atoi(raw)
+	}
+	return total, pageURLs, thumbnails
+}
+
+// extractGalleryPages collects gallery page links and their sprite thumbnail
+// geometry from a gallery document.
+func extractGalleryPages(data []byte) (pageURLs []string, thumbnails []model.GalleryPageThumb) {
+	_, pageURLs, thumbnails = parseGalleryDocument(data)
+	return pageURLs, thumbnails
 }
 
 // galleryTotalImages parses the total image count from the ".gpc" counter.
-func galleryTotalImages(doc *goquery.Document) int {
-	matches := numReg.FindStringSubmatch(doc.Find(".gpc").Text())
-	if len(matches) < 3 {
-		return 0
-	}
-	matches[2] = strings.ReplaceAll(matches[2], ",", "")
-	total, _ := strconv.Atoi(matches[2])
+func galleryTotalImages(data []byte) int {
+	total, _, _ := parseGalleryDocument(data)
 	return total
 }
 
@@ -126,16 +171,15 @@ const galleryPagesFetchConcurrency = 4
 // count that overshoots total, or an emit failure (caller went away) all fail
 // the scrape. Partial results are never reported as success.
 func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL string, emit func(total int, pageURLs []string, thumbnails []model.GalleryPageThumb) error) error {
-	doc, err := httpGetDoc(ctx, client, galleryURL)
+	data, err := httpGetPage(ctx, client, galleryURL)
 	if err != nil {
 		return err
 	}
 
-	total := galleryTotalImages(doc)
+	total, firstURLs, firstThumbs := parseGalleryDocument(data)
 	if total <= 0 {
 		return fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
-	firstURLs, firstThumbs := extractGalleryPages(doc)
 	if len(firstURLs) == 0 {
 		return fmt.Errorf("cannot determine gallery total: no page links in the gallery document")
 	}
@@ -164,7 +208,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 	for p := 1; received < total; {
 		pagesLeft := (total - received + perPage - 1) / perPage
 		window := min(galleryPagesFetchConcurrency, pagesLeft)
-		docs := make([]*goquery.Document, window)
+		pages := make([][]byte, window)
 		errs := make([]error, window)
 		var wg sync.WaitGroup
 		for j := 0; j < window; j++ {
@@ -173,7 +217,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 				defer wg.Done()
 				u, _ := url.Parse(galleryURL)
 				u.RawQuery = fmt.Sprintf("p=%d", p+j)
-				docs[j], errs[j] = httpGetDoc(walkCtx, client, u.String())
+				pages[j], errs[j] = httpGetPage(walkCtx, client, u.String())
 			}(j)
 		}
 		wg.Wait()
@@ -185,7 +229,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 			if received >= total {
 				break
 			}
-			batchURLs, batchThumbs := extractGalleryPages(docs[j])
+			_, batchURLs, batchThumbs := parseGalleryDocument(pages[j])
 			if len(batchURLs) == 0 {
 				return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p+j, received, total)
 			}
@@ -207,11 +251,11 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 // count without walking the thumbnail pages. It is a lightweight freshness probe
 // used to detect a page-count change against the cache.
 func ScrapeGalleryTotal(ctx context.Context, client *http.Client, galleryURL string) (int, error) {
-	doc, err := httpGetDoc(ctx, client, galleryURL)
+	data, err := httpGetPage(ctx, client, galleryURL)
 	if err != nil {
 		return 0, err
 	}
-	total := galleryTotalImages(doc)
+	total, _, _ := parseGalleryDocument(data)
 	if total <= 0 {
 		return 0, fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -249,16 +293,16 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, nil
 	}
 
-	doc, err := httpGetDocDirect(ctx, client, galleryURL)
+	data, err := httpGetPageDirect(ctx, client, galleryURL)
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
 
-	if total := galleryTotalImages(doc); total > 0 && index >= total {
+	total, firstURLs, firstThumbs := parseGalleryDocument(data)
+	if total > 0 && index >= total {
 		return model.GalleryPageThumb{}, false, nil
 	}
 
-	firstURLs, firstThumbs := extractGalleryPages(doc)
 	perPage := len(firstURLs)
 	if perPage == 0 {
 		return model.GalleryPageThumb{}, false, nil
@@ -275,11 +319,11 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, err
 	}
 	u.RawQuery = fmt.Sprintf("p=%d", index/perPage)
-	pageDoc, err := httpGetDocDirect(ctx, client, u.String())
+	pageData, err := httpGetPageDirect(ctx, client, u.String())
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
-	_, batchThumbs := extractGalleryPages(pageDoc)
+	_, _, batchThumbs := parseGalleryDocument(pageData)
 	if idx := index % perPage; idx < len(batchThumbs) && batchThumbs[idx].SpriteURL != "" {
 		return batchThumbs[idx], true, nil
 	}
