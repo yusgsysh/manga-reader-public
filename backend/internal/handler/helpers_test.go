@@ -22,7 +22,7 @@ func setupTestRouter() *gin.Engine {
 	return r
 }
 
-func newTestDBConn(t *testing.T) (*ent.Client, *sql.DB) {
+func newTestDBConn(t testing.TB) (*ent.Client, *sql.DB) {
 	t.Helper()
 	conn, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -49,14 +49,14 @@ func newTestDBConn(t *testing.T) (*ent.Client, *sql.DB) {
 	return client, conn
 }
 
-func newTestDB(t *testing.T) *ent.Client {
+func newTestDB(t testing.TB) *ent.Client {
 	client, _ := newTestDBConn(t)
 	return client
 }
 
 // newTestDatabase returns a database.DB with both the ent client and the raw
 // connection, so methods that use raw SQL (e.g. CleanupGalleryCache) can run.
-func newTestDatabase(t *testing.T) *database.DB {
+func newTestDatabase(t testing.TB) *database.DB {
 	client, conn := newTestDBConn(t)
 	return &database.DB{Client: client, Conn: conn}
 }

@@ -98,22 +98,63 @@ func (s *Service) openTOTPSecret(encoded string) (string, error) {
 }
 
 func validTOTPCode(secret, code string) bool {
+	_, ok := matchTOTPStep(secret, code, time.Now().UTC())
+	return ok
+}
+
+// matchTOTPStep returns the RFC 6238 time-step that produced code, using the
+// same +/-1 step skew as validTOTPCode. Unlike ValidateCustom it exposes which
+// step matched, which is what replay protection needs to persist.
+func matchTOTPStep(secret, code string, now time.Time) (int64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits.Length() {
-		return false
+		return 0, false
 	}
 	for _, r := range code {
 		if r < '0' || r > '9' {
-			return false
+			return 0, false
 		}
 	}
-	ok, err := totp.ValidateCustom(code, secret, time.Now().UTC(), totp.ValidateOpts{
+	opts := totp.ValidateOpts{
 		Period:    totpPeriod,
-		Skew:      totpSkew,
 		Digits:    totpDigits,
 		Algorithm: otp.AlgorithmSHA1,
-	})
-	return err == nil && ok
+	}
+	current := now.Unix() / int64(totpPeriod)
+	for delta := -int64(totpSkew); delta <= int64(totpSkew); delta++ {
+		step := current + delta
+		if step < 0 {
+			continue
+		}
+		want, err := totp.GenerateCodeCustom(secret, time.Unix(step*int64(totpPeriod), 0).UTC(), opts)
+		if err != nil {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1 {
+			return step, true
+		}
+	}
+	return 0, false
+}
+
+// consumeTOTPStep verifies code and records the matched step with a single
+// conditional UPDATE. Only a step strictly newer than the stored one wins, so
+// replaying a code inside the skew window fails and two concurrent requests
+// cannot both succeed — including across instances, because the compare and
+// the write happen in the database.
+func (s *Service) consumeTOTPStep(ctx context.Context, userID ident.UUID, secret, code string) (bool, error) {
+	step, ok := matchTOTPStep(secret, code, time.Now().UTC())
+	if !ok {
+		return false, nil
+	}
+	n, err := s.db.User.Update().
+		Where(user.IDEQ(userID), user.TotpLastStepLT(step)).
+		SetTotpLastStep(step).
+		Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
 }
 
 func (s *Service) recoveryHash(code string) string {
@@ -226,8 +267,10 @@ func (s *Service) handleTOTPSetup(c *gin.Context) {
 	if err := s.db.User.UpdateOneID(u.ID).
 		SetTotpSecretCiphertext(sealed).
 		SetTotpEnabled(false).
+		SetTotpLastStep(0).
 		ClearTotpConfirmedAt().
 		SetRecoveryCodeHashes([]string{}).
+		AddRecoveryCodesVersion(1).
 		Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "store totp secret failed"})
 		return
@@ -298,8 +341,10 @@ func (s *Service) handleTOTPEnable(c *gin.Context) {
 	now := time.Now()
 	if err := s.db.User.UpdateOneID(u.ID).
 		SetTotpEnabled(true).
+		SetTotpLastStep(0).
 		SetTotpConfirmedAt(now).
 		SetRecoveryCodeHashes(hashes).
+		AddRecoveryCodesVersion(1).
 		Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "enable totp failed"})
 		return
@@ -357,8 +402,10 @@ func (s *Service) handleTOTPDisable(c *gin.Context) {
 	if err := s.db.User.UpdateOneID(u.ID).
 		SetTotpSecretCiphertext("").
 		SetTotpEnabled(false).
+		SetTotpLastStep(0).
 		ClearTotpConfirmedAt().
 		SetRecoveryCodeHashes([]string{}).
+		AddRecoveryCodesVersion(1).
 		Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "disable totp failed"})
 		return
@@ -412,6 +459,7 @@ func (s *Service) handleTOTPRegenerateRecoveryCodes(c *gin.Context) {
 	}
 	if err := s.db.User.UpdateOneID(u.ID).
 		SetRecoveryCodeHashes(hashes).
+		AddRecoveryCodesVersion(1).
 		Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "save recovery codes failed"})
 		return
@@ -461,7 +509,13 @@ func (s *Service) handleTOTPVerify(c *gin.Context) {
 	}
 
 	method := ""
-	if validTOTPCode(secret, body.Code) {
+	matchedTOTP, err := s.consumeTOTPStep(ctx, u.ID, secret, body.Code)
+	if err != nil {
+		slog.Error("consume totp step failed", "request_id", requestid.From(c), "user_id", u.ID, "error", err)
+		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "verification failed"})
+		return
+	}
+	if matchedTOTP {
 		method = "totp"
 	} else {
 		used, err := s.consumeRecoveryCode(ctx, u.ID, body.Code)
@@ -492,9 +546,12 @@ func (s *Service) handleTOTPVerify(c *gin.Context) {
 	httpx.JSON(c, http.StatusOK, s.sessionResponse(token, u))
 }
 
-// consumeRecoveryCode atomically verifies and removes one unused code. The
-// mutex covers the read-modify-write so two concurrent requests cannot redeem
-// the same code.
+// consumeRecoveryCode atomically verifies and removes one unused code.
+//
+// The read-match-write is a compare-and-swap on recovery_codes_version: the
+// UPDATE only applies while the row still has the version we read. A racing
+// request (in this process or another instance) loses the swap, re-reads, and
+// then sees the code gone, so exactly one redemption can succeed.
 func (s *Service) consumeRecoveryCode(ctx context.Context, userID ident.UUID, code string) (bool, error) {
 	normalized := normalizeRecoveryCode(code)
 	if len(normalized) != recoveryBytes*8/5 {
@@ -502,27 +559,36 @@ func (s *Service) consumeRecoveryCode(ctx context.Context, userID ident.UUID, co
 	}
 	want := s.recoveryHash(normalized)
 
-	s.totpMu.Lock()
-	defer s.totpMu.Unlock()
-
-	u, err := s.db.User.Get(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	matched := -1
-	for i, stored := range u.RecoveryCodeHashes {
-		if subtle.ConstantTimeCompare([]byte(stored), []byte(want)) == 1 {
-			matched = i
+	for attempt := 0; attempt < 5; attempt++ {
+		u, err := s.db.User.Get(ctx, userID)
+		if err != nil {
+			return false, err
 		}
+		matched := -1
+		for i, stored := range u.RecoveryCodeHashes {
+			if subtle.ConstantTimeCompare([]byte(stored), []byte(want)) == 1 {
+				matched = i
+			}
+		}
+		if matched < 0 {
+			return false, nil
+		}
+		remaining := make([]string, 0, len(u.RecoveryCodeHashes)-1)
+		remaining = append(remaining, u.RecoveryCodeHashes[:matched]...)
+		remaining = append(remaining, u.RecoveryCodeHashes[matched+1:]...)
+		n, err := s.db.User.Update().
+			Where(user.IDEQ(userID), user.RecoveryCodesVersionEQ(u.RecoveryCodesVersion)).
+			SetRecoveryCodeHashes(remaining).
+			AddRecoveryCodesVersion(1).
+			Save(ctx)
+		if err != nil {
+			return false, err
+		}
+		if n == 1 {
+			return true, nil
+		}
+		// Another writer changed the row; re-read and retry. If it redeemed
+		// this code, the next pass reports no match.
 	}
-	if matched < 0 {
-		return false, nil
-	}
-	remaining := make([]string, 0, len(u.RecoveryCodeHashes)-1)
-	remaining = append(remaining, u.RecoveryCodeHashes[:matched]...)
-	remaining = append(remaining, u.RecoveryCodeHashes[matched+1:]...)
-	if err := s.db.User.UpdateOneID(userID).SetRecoveryCodeHashes(remaining).Exec(ctx); err != nil {
-		return false, err
-	}
-	return true, nil
+	return false, errors.New("recovery code contention")
 }

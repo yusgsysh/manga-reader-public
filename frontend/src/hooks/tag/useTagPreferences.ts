@@ -7,10 +7,7 @@ import {
   syncTagSettings,
   type SyncTagSettingsOptions,
   type TagAction,
-  type TagPreference,
   type TagSettings,
-  type TagSyncConflict,
-  type TagSyncResult,
 } from "../../api/tagSettings";
 
 const TAG_SETTINGS_QUERY_KEY = ["tag-settings"] as const;
@@ -125,11 +122,4 @@ export function useSyncTagPreferences() {
   });
 }
 
-export type {
-  SyncTagSettingsOptions,
-  TagAction,
-  TagPreference,
-  TagSettings,
-  TagSyncConflict,
-  TagSyncResult,
-};
+export type { SyncTagSettingsOptions, TagAction, TagSettings };

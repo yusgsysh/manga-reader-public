@@ -10,7 +10,6 @@ import (
 
 	"manga-reader/internal/ent"
 	"manga-reader/internal/ent/gallerycache"
-	"manga-reader/internal/ent/predicate"
 	"manga-reader/internal/model"
 )
 
@@ -54,28 +53,43 @@ func GetByGalleryID(ctx context.Context, client *ent.Client, galleryID int64) (*
 }
 
 // GetMany returns the cached rows for the given refs, keyed by ref.
+//
+// It queries by gallery id only — one single-column IN list — and filters the
+// returned rows by token in memory. gallery_id is the leading column of the
+// cache's composite primary key, so the IN list is an index lookup per id.
+// This beats both the previous OR-of-AND form and a row-value IN list because
+// the generated SQL stays small: profiling showed SQLite re-parsing the
+// per-ref predicates dominated BenchmarkGetMany100. A gallery id normally has
+// exactly one token, so the extra rows are negligible.
 func GetMany(ctx context.Context, client *ent.Client, refs []Ref) (map[Ref]*ent.GalleryCache, error) {
 	result := make(map[Ref]*ent.GalleryCache, len(refs))
 	if len(refs) == 0 {
 		return result, nil
 	}
 
-	preds := make([]predicate.GalleryCache, 0, len(refs))
+	wanted := make(map[Ref]struct{}, len(refs))
+	ids := make([]int64, 0, len(refs))
+	seen := make(map[int64]struct{}, len(refs))
 	for _, r := range refs {
-		preds = append(preds, gallerycache.And(
-			gallerycache.GalleryID(r.GalleryID),
-			gallerycache.Token(r.Token),
-		))
+		wanted[r] = struct{}{}
+		if _, ok := seen[r.GalleryID]; ok {
+			continue
+		}
+		seen[r.GalleryID] = struct{}{}
+		ids = append(ids, r.GalleryID)
 	}
 
 	rows, err := client.GalleryCache.Query().
-		Where(gallerycache.Or(preds...)).
+		Where(gallerycache.GalleryIDIn(ids...)).
 		All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		result[Ref{GalleryID: row.GalleryID, Token: row.Token}] = row
+		ref := Ref{GalleryID: row.GalleryID, Token: row.Token}
+		if _, ok := wanted[ref]; ok {
+			result[ref] = row
+		}
 	}
 	return result, nil
 }
@@ -101,6 +115,16 @@ func UpsertDetails(ctx context.Context, client *ent.Client, galleryID int64, tok
 }
 
 func upsertMeta(ctx context.Context, client *ent.Client, galleryID int64, token string, snap model.GalleryCacheSnapshot, details bool) error {
+	err := upsertMetaOnce(ctx, client, galleryID, token, snap, details)
+	if ent.IsConstraintError(err) {
+		// Two writers raced on the first insert. The loser retries once; the
+		// row now exists, so this takes the update path instead of failing.
+		return upsertMetaOnce(ctx, client, galleryID, token, snap, details)
+	}
+	return err
+}
+
+func upsertMetaOnce(ctx context.Context, client *ent.Client, galleryID int64, token string, snap model.GalleryCacheSnapshot, details bool) error {
 	existing, found, err := Get(ctx, client, galleryID, token)
 	if err != nil {
 		return err

@@ -51,6 +51,9 @@ func (ReadingProgress) Fields() []ent.Field {
 // Indexes of the ReadingProgress.
 func (ReadingProgress) Indexes() []ent.Index {
 	return []ent.Index{
+		// The list endpoints filter by user and order by updated_at DESC; this
+		// index serves both the filter and the order without a sort.
+		index.Fields("user_id", "updated_at"),
 		index.Fields("user_id", "gallery_id", "token").Unique(),
 	}
 }

@@ -1,7 +1,6 @@
 package exhentai
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 
 	"manga-reader/internal/metrics"
 )
@@ -242,15 +242,33 @@ func postFormDoc(ctx context.Context, client *http.Client, target string, form u
 
 // readDocument parses an upstream body, enforcing maxDocBytes so a decompression
 // bomb or oversized page cannot be buffered without limit.
-func readDocument(body io.Reader) (*goquery.Document, error) {
-	data, err := io.ReadAll(io.LimitReader(body, maxDocBytes))
-	if err != nil {
-		return nil, err
+// errDocumentTooLarge stops parsing as soon as the body exceeds maxDocBytes,
+// so an oversized response is never fully buffered.
+var errDocumentTooLarge = errors.New("upstream document exceeds size limit")
+
+type limitedReader struct {
+	r io.Reader
+	n int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	l.n += int64(n)
+	// The old io.ReadAll path rejected a body whose size reached the cap
+	// exactly, so keep that boundary (max is exclusive).
+	if l.n >= maxDocBytes {
+		return n, errDocumentTooLarge
 	}
-	if len(data) == maxDocBytes {
+	return n, err
+}
+
+func readDocument(body io.Reader) (*goquery.Document, error) {
+	// Parse straight from the response instead of buffering it: the parser
+	// reads once, so a full io.ReadAll copy is wasted work on every request.
+	doc, err := goquery.NewDocumentFromReader(&limitedReader{r: body})
+	if errors.Is(err, errDocumentTooLarge) {
 		return nil, fmt.Errorf("upstream document exceeds %d bytes", maxDocBytes)
 	}
-	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -258,11 +276,62 @@ func readDocument(body io.Reader) (*goquery.Document, error) {
 }
 
 func sadPandaCheck(doc *goquery.Document) bool {
-	head := doc.Find("head")
-	body := doc.Find("body")
-	return head.Text() == "" && body.Text() == ""
+	root := doc.Get(0)
+	return root == nil || !nodeHasText(root)
 }
 
 func ipBannedCheck(doc *goquery.Document) bool {
-	return strings.Contains(doc.Find("body").Text(), "This IP address has been temporarily banned")
+	body := findElement(doc.Get(0), "body")
+	return body != nil && strings.Contains(nodeText(body), "This IP address has been temporarily banned")
+}
+
+// nodeHasText reports whether the subtree contains any non-empty text node.
+// Unlike Selection.Text it does not build the document text just to compare it
+// with "", which is the common case on every fetched page.
+func nodeHasText(n *html.Node) bool {
+	if n.Type == html.TextNode {
+		return n.Data != ""
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if nodeHasText(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// findElement returns the first element with the given tag, depth-first.
+func findElement(n *html.Node, tag string) *html.Node {
+	if n.Type == html.ElementNode && n.Data == tag {
+		return n
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if found := findElement(c, tag); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// nodeText concatenates the subtree's text nodes directly, avoiding goquery's
+// per-selection text collection.
+func nodeText(n *html.Node) string {
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		switch n.Type {
+		case html.TextNode:
+			b.WriteString(n.Data)
+			return
+		case html.ElementNode:
+			if n.Data == "script" || n.Data == "style" {
+				return
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return b.String()
 }

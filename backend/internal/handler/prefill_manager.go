@@ -104,8 +104,10 @@ func (s *Server) StopPrefill() {
 
 func (m *prefillManager) recoverPending(s *Server) {
 	if s.Cache == nil && s.Archive == nil {
-		slog.Warn("prefill recover skipped: no storage configured")
-		return
+		// Re-queue anyway: runJob fails the job with "no storage configured"
+		// instead of leaving it "running" forever because configuration changed
+		// between restarts.
+		slog.Warn("prefill recover without storage; jobs will fail on pickup")
 	}
 	ctx := context.Background()
 	var lastErr error
@@ -360,6 +362,7 @@ func (m *prefillManager) processPages(s *Server, ctx context.Context, run *prefi
 		case res.stored:
 			run.fetched++
 		default:
+			run.done++
 			run.failed++
 			// A failed cache write is just as terminal as a fetch error: count
 			// it so a MinIO outage aborts the job instead of grinding through

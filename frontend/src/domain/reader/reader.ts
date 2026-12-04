@@ -104,7 +104,7 @@ export function galleryPageSlotsToManga(
  * Resolves a 0-based comic page index to the reader image URL, used by
  * comimi's page slots.
  */
-export function pageIndexSrcResolver(
+function pageIndexSrcResolver(
   store: PageUrlStore,
 ): (pageIndex: number) => Promise<string> {
   return async (pageIndex) => {

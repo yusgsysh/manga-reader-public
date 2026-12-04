@@ -59,11 +59,11 @@ interface RequestOptions {
   mediation?: CredentialMediationRequirement;
 }
 
-export async function beginPasskeyLogin(): Promise<RequestOptions> {
+async function beginPasskeyLogin(): Promise<RequestOptions> {
   return apiPostJson<RequestOptions>("/api/auth/passkey/login/begin");
 }
 
-export async function finishPasskeyLogin(
+async function finishPasskeyLogin(
   credential: unknown,
 ): Promise<PasskeyLoginResponse> {
   return apiPostJson<PasskeyLoginResponse>(

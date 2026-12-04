@@ -117,9 +117,37 @@ func (_c *UserCreate) SetNillableTotpConfirmedAt(v *time.Time) *UserCreate {
 	return _c
 }
 
+// SetTotpLastStep sets the "totp_last_step" field.
+func (_c *UserCreate) SetTotpLastStep(v int64) *UserCreate {
+	_c.mutation.SetTotpLastStep(v)
+	return _c
+}
+
+// SetNillableTotpLastStep sets the "totp_last_step" field if the given value is not nil.
+func (_c *UserCreate) SetNillableTotpLastStep(v *int64) *UserCreate {
+	if v != nil {
+		_c.SetTotpLastStep(*v)
+	}
+	return _c
+}
+
 // SetRecoveryCodeHashes sets the "recovery_code_hashes" field.
 func (_c *UserCreate) SetRecoveryCodeHashes(v []string) *UserCreate {
 	_c.mutation.SetRecoveryCodeHashes(v)
+	return _c
+}
+
+// SetRecoveryCodesVersion sets the "recovery_codes_version" field.
+func (_c *UserCreate) SetRecoveryCodesVersion(v int) *UserCreate {
+	_c.mutation.SetRecoveryCodesVersion(v)
+	return _c
+}
+
+// SetNillableRecoveryCodesVersion sets the "recovery_codes_version" field if the given value is not nil.
+func (_c *UserCreate) SetNillableRecoveryCodesVersion(v *int) *UserCreate {
+	if v != nil {
+		_c.SetRecoveryCodesVersion(*v)
+	}
 	return _c
 }
 
@@ -220,6 +248,14 @@ func (_c *UserCreate) defaults() {
 		v := user.DefaultTotpEnabled
 		_c.mutation.SetTotpEnabled(v)
 	}
+	if _, ok := _c.mutation.TotpLastStep(); !ok {
+		v := user.DefaultTotpLastStep
+		_c.mutation.SetTotpLastStep(v)
+	}
+	if _, ok := _c.mutation.RecoveryCodesVersion(); !ok {
+		v := user.DefaultRecoveryCodesVersion
+		_c.mutation.SetRecoveryCodesVersion(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := user.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -266,6 +302,12 @@ func (_c *UserCreate) check() error {
 	}
 	if _, ok := _c.mutation.TotpEnabled(); !ok {
 		return &ValidationError{Name: "totp_enabled", err: errors.New(`ent: missing required field "User.totp_enabled"`)}
+	}
+	if _, ok := _c.mutation.TotpLastStep(); !ok {
+		return &ValidationError{Name: "totp_last_step", err: errors.New(`ent: missing required field "User.totp_last_step"`)}
+	}
+	if _, ok := _c.mutation.RecoveryCodesVersion(); !ok {
+		return &ValidationError{Name: "recovery_codes_version", err: errors.New(`ent: missing required field "User.recovery_codes_version"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "User.created_at"`)}
@@ -340,9 +382,17 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 		_spec.SetField(user.FieldTotpConfirmedAt, field.TypeTime, value)
 		_node.TotpConfirmedAt = &value
 	}
+	if value, ok := _c.mutation.TotpLastStep(); ok {
+		_spec.SetField(user.FieldTotpLastStep, field.TypeInt64, value)
+		_node.TotpLastStep = value
+	}
 	if value, ok := _c.mutation.RecoveryCodeHashes(); ok {
 		_spec.SetField(user.FieldRecoveryCodeHashes, field.TypeJSON, value)
 		_node.RecoveryCodeHashes = value
+	}
+	if value, ok := _c.mutation.RecoveryCodesVersion(); ok {
+		_spec.SetField(user.FieldRecoveryCodesVersion, field.TypeInt, value)
+		_node.RecoveryCodesVersion = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(user.FieldCreatedAt, field.TypeTime, value)

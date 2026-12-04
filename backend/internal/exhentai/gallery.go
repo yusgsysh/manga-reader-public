@@ -8,12 +8,35 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
 
 	"manga-reader/internal/model"
 )
+
+// Compiled once: ScrapeGalleryDetails runs on every gallery open, and goquery
+// recompiles the selector string for every Find call.
+var galleryDetailSel = struct {
+	cover, title, titleJPN, category, uploader cascadia.Selector
+	cells, ratingCount, ratingLabel, torrents  cascadia.Selector
+	tagRows, spans, anchors                    cascadia.Selector
+}{
+	cover:       cascadia.MustCompile("#gd1 > div"),
+	title:       cascadia.MustCompile("#gn"),
+	titleJPN:    cascadia.MustCompile("#gj"),
+	category:    cascadia.MustCompile("#gdc > div"),
+	uploader:    cascadia.MustCompile("#gdn > a:nth-child(1)"),
+	cells:       cascadia.MustCompile("#gdd > table > tbody td.gdt2"),
+	ratingCount: cascadia.MustCompile("#rating_count"),
+	ratingLabel: cascadia.MustCompile("#rating_label"),
+	torrents:    cascadia.MustCompile("a[onclick*='gallerytorrents.php']"),
+	tagRows:     cascadia.MustCompile("#taglist > table > tbody tr"),
+	spans:       cascadia.MustCompile("span"),
+}
 
 var coverUrlReg = regexp.MustCompile(`url\(([^)]+)\)`)
 var numReg = regexp.MustCompile(`Showing 1 - (\d+) of ([\d,]+) images?`)
@@ -25,13 +48,27 @@ var torrentCountReg = regexp.MustCompile(`Torrent Download \((\d+)\)`)
 var pageThumbStyleReg = regexp.MustCompile(`width:(\d+)px;height:(\d+)px;background:[^;]*url\(([^)]+)\)\s*(-?\d+)px\s*(-?\d+)`)
 
 func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL string) (model.GalleryDetail, error) {
+	// The parsed document is already shared for a short window; sharing the
+	// extracted detail as well skips re-running the selector pass when several
+	// components open the same gallery at once. Keyed by client so per-user
+	// sessions stay isolated.
+	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "DETAIL", galleryURL), func(fetchCtx context.Context) (any, error) {
+		return scrapeGalleryDetails(fetchCtx, client, galleryURL)
+	})
+	if err != nil {
+		return model.GalleryDetail{}, err
+	}
+	return value.(model.GalleryDetail), nil
+}
+
+func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL string) (model.GalleryDetail, error) {
 	doc, err := httpGetDoc(ctx, client, galleryURL)
 	if err != nil {
 		return model.GalleryDetail{}, err
 	}
 
 	var cover string
-	doc.Find("#gd1 > div").Each(func(i int, sel *goquery.Selection) {
+	doc.FindMatcher(galleryDetailSel.cover).Each(func(i int, sel *goquery.Selection) {
 		style, exists := sel.Attr("style")
 		if exists {
 			matches := coverUrlReg.FindStringSubmatch(style)
@@ -41,37 +78,43 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 		}
 	})
 
-	title := doc.Find("#gn").Text()
-	titleJpn := doc.Find("#gj").Text()
-	cat := doc.Find("#gdc > div").Text()
-	uploader := doc.Find("#gdn > a:nth-child(1)").Text()
+	title := doc.FindMatcher(galleryDetailSel.title).Text()
+	titleJpn := doc.FindMatcher(galleryDetailSel.titleJPN).Text()
+	cat := doc.FindMatcher(galleryDetailSel.category).Text()
+	uploader := doc.FindMatcher(galleryDetailSel.uploader).Text()
 
-	gdd := doc.Find("#gdd > table > tbody")
-	posted := gdd.Find("tr:nth-child(1) > td.gdt2").Text()
-	parent := gdd.Find("tr:nth-child(2) > td.gdt2 > a").Text()
+	// One traversal for all metadata cells instead of seven nth-child
+	// selector compiles. The rows are emitted in document order.
+	gddCells := doc.FindMatcher(galleryDetailSel.cells)
+	cell := func(i int) string {
+		if i >= gddCells.Length() {
+			return ""
+		}
+		return gddCells.Eq(i).Text()
+	}
+	posted := cell(0)
+	parent := cell(1)
 	parentId, _ := strconv.Atoi(parent)
-	visible := gdd.Find("tr:nth-child(3) > td.gdt2").Text()
-	langSel := gdd.Find("tr:nth-child(4) > td.gdt2").Clone()
-	langSel.Find("span").Remove()
+	visible := cell(2)
+	langSel := gddCells.Eq(3).Clone()
+	langSel.FindMatcher(galleryDetailSel.spans).Remove()
 	language := strings.TrimSpace(langSel.Text())
-	translated := gdd.Find("tr:nth-child(4) > td.gdt2 > span").Text()
-	fileSize := gdd.Find("tr:nth-child(5) > td.gdt2").Text()
-	length := gdd.Find("tr:nth-child(6) > td.gdt2").Text()
-	length = strings.TrimSuffix(length, " pages")
+	translated := gddCells.Eq(3).FindMatcher(galleryDetailSel.spans).Text()
+	fileSize := cell(4)
+	length := strings.TrimSuffix(cell(5), " pages")
 	lengthNum, _ := strconv.Atoi(length)
-	favorited := gdd.Find("tr:nth-child(7) > td.gdt2").Text()
-	favorited = strings.TrimSuffix(favorited, " times")
+	favorited := strings.TrimSuffix(cell(6), " times")
 	favoritedNum, _ := strconv.Atoi(favorited)
 
-	ratingCountStr := doc.Find("#rating_count").Text()
+	ratingCountStr := doc.FindMatcher(galleryDetailSel.ratingCount).Text()
 	ratingCount, _ := strconv.Atoi(ratingCountStr)
-	ratingStr := doc.Find("#rating_label").Text()
+	ratingStr := doc.FindMatcher(galleryDetailSel.ratingLabel).Text()
 	ratingStr = strings.TrimPrefix(ratingStr, "Average: ")
 	ratingStr = strings.TrimSpace(ratingStr)
 	rating, _ := strconv.ParseFloat(ratingStr, 64)
 
 	torrentCount := 0
-	doc.Find("a[onclick*='gallerytorrents.php']").Each(func(_ int, s *goquery.Selection) {
+	doc.FindMatcher(galleryDetailSel.torrents).Each(func(_ int, s *goquery.Selection) {
 		if m := torrentCountReg.FindStringSubmatch(s.Text()); len(m) == 2 {
 			torrentCount, _ = strconv.Atoi(m[1])
 		}
@@ -79,18 +122,33 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 
 	var tags []model.TagItem
 	taglist := doc.Find("#taglist > table > tbody")
-	taglist.Find("tr").Each(func(i int, s *goquery.Selection) {
-		namespace := s.Find("td:nth-child(1)").Text()
+	taglist.FindMatcher(galleryDetailSel.tagRows).Each(func(_ int, row *goquery.Selection) {
+		tds := row.Children()
+		if tds.Length() < 2 {
+			return
+		}
+		namespace := strings.TrimSuffix(tds.Eq(0).Text(), ":")
 		if namespace == "" {
 			return
 		}
-		namespace = strings.TrimSuffix(namespace, ":")
-		s.Find("td:nth-child(2) > div").Each(func(i int, s *goquery.Selection) {
-			tag := s.Find("a").Text()
-			if tag != "" {
-				tags = append(tags, model.TagItem{Namespace: namespace, Name: tag})
+		// Walk the cell's DOM directly: creating a goquery selection (and then
+		// a text string) per tag dominates profiles of tag-heavy galleries.
+		td := tds.Eq(1).Get(0)
+		var collect func(*html.Node)
+		collect = func(n *html.Node) {
+			if n.Type == html.ElementNode && n.Data == "a" {
+				if tag := nodeText(n); tag != "" {
+					tags = append(tags, model.TagItem{Namespace: namespace, Name: tag})
+				}
+				return
 			}
-		})
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				collect(c)
+			}
+		}
+		if td != nil {
+			collect(td)
+		}
 	})
 
 	domain := ""
@@ -197,6 +255,11 @@ func galleryPagesWalkBudget(total int) time.Duration {
 	return d
 }
 
+// galleryPagesFetchConcurrency bounds how many ?p=N thumbnail pages are
+// fetched at once. Four keeps the walk latency low without looking like a
+// burst to the upstream host.
+const galleryPagesFetchConcurrency = 4
+
 // StreamGalleryPages fetches the full list of gallery pages (page URL plus
 // sprite thumbnail geometry), walking the paginated thumbnail list when the
 // gallery has more pages than fit on the first thumbnail page. Each batch is
@@ -245,21 +308,46 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 	// only advances the cursor, so the batch size may vary without skipping
 	// or repeating pages; an empty batch while pages are still missing means
 	// the upstream list disagrees with total and cannot be trusted.
-	for p := 1; received < total; p++ {
-		u, _ := url.Parse(galleryURL)
-		u.RawQuery = fmt.Sprintf("p=%d", p)
-		pageDoc, err := httpGetDoc(walkCtx, client, u.String())
-		if err != nil {
-			return err
+	//
+	// Pages are fetched in small parallel windows and emitted in page order, so
+	// subscribers still see a strictly ascending list. The window is derived
+	// from the first page's batch size; over-fetching one page past the end is
+	// harmless because emission stops at total.
+	perPage := len(firstURLs)
+	for p := 1; received < total; {
+		pagesLeft := (total - received + perPage - 1) / perPage
+		window := min(galleryPagesFetchConcurrency, pagesLeft)
+		docs := make([]*goquery.Document, window)
+		errs := make([]error, window)
+		var wg sync.WaitGroup
+		for j := 0; j < window; j++ {
+			wg.Add(1)
+			go func(j int) {
+				defer wg.Done()
+				u, _ := url.Parse(galleryURL)
+				u.RawQuery = fmt.Sprintf("p=%d", p+j)
+				docs[j], errs[j] = httpGetDoc(walkCtx, client, u.String())
+			}(j)
 		}
-		batchURLs, batchThumbs := extractGalleryPages(pageDoc)
-		if len(batchURLs) == 0 {
-			return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p, received, total)
+		wg.Wait()
+
+		for j := 0; j < window; j++ {
+			if errs[j] != nil {
+				return errs[j]
+			}
+			if received >= total {
+				break
+			}
+			batchURLs, batchThumbs := extractGalleryPages(docs[j])
+			if len(batchURLs) == 0 {
+				return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p+j, received, total)
+			}
+			if err := emit(total, batchURLs, batchThumbs); err != nil {
+				return err
+			}
+			received += len(batchURLs)
 		}
-		if err := emit(total, batchURLs, batchThumbs); err != nil {
-			return err
-		}
-		received += len(batchURLs)
+		p += window
 	}
 
 	if received != total {

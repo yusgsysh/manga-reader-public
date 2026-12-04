@@ -7955,8 +7955,12 @@ type UserMutation struct {
 	totp_secret_ciphertext     *string
 	totp_enabled               *bool
 	totp_confirmed_at          *time.Time
+	totp_last_step             *int64
+	addtotp_last_step          *int64
 	recovery_code_hashes       *[]string
 	appendrecovery_code_hashes []string
+	recovery_codes_version     *int
+	addrecovery_codes_version  *int
 	created_at                 *time.Time
 	updated_at                 *time.Time
 	clearedFields              map[string]struct{}
@@ -8390,6 +8394,62 @@ func (m *UserMutation) ResetTotpConfirmedAt() {
 	delete(m.clearedFields, user.FieldTotpConfirmedAt)
 }
 
+// SetTotpLastStep sets the "totp_last_step" field.
+func (m *UserMutation) SetTotpLastStep(i int64) {
+	m.totp_last_step = &i
+	m.addtotp_last_step = nil
+}
+
+// TotpLastStep returns the value of the "totp_last_step" field in the mutation.
+func (m *UserMutation) TotpLastStep() (r int64, exists bool) {
+	v := m.totp_last_step
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTotpLastStep returns the old "totp_last_step" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldTotpLastStep(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTotpLastStep is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTotpLastStep requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTotpLastStep: %w", err)
+	}
+	return oldValue.TotpLastStep, nil
+}
+
+// AddTotpLastStep adds i to the "totp_last_step" field.
+func (m *UserMutation) AddTotpLastStep(i int64) {
+	if m.addtotp_last_step != nil {
+		*m.addtotp_last_step += i
+	} else {
+		m.addtotp_last_step = &i
+	}
+}
+
+// AddedTotpLastStep returns the value that was added to the "totp_last_step" field in this mutation.
+func (m *UserMutation) AddedTotpLastStep() (r int64, exists bool) {
+	v := m.addtotp_last_step
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetTotpLastStep resets all changes to the "totp_last_step" field.
+func (m *UserMutation) ResetTotpLastStep() {
+	m.totp_last_step = nil
+	m.addtotp_last_step = nil
+}
+
 // SetRecoveryCodeHashes sets the "recovery_code_hashes" field.
 func (m *UserMutation) SetRecoveryCodeHashes(s []string) {
 	m.recovery_code_hashes = &s
@@ -8453,6 +8513,62 @@ func (m *UserMutation) ResetRecoveryCodeHashes() {
 	m.recovery_code_hashes = nil
 	m.appendrecovery_code_hashes = nil
 	delete(m.clearedFields, user.FieldRecoveryCodeHashes)
+}
+
+// SetRecoveryCodesVersion sets the "recovery_codes_version" field.
+func (m *UserMutation) SetRecoveryCodesVersion(i int) {
+	m.recovery_codes_version = &i
+	m.addrecovery_codes_version = nil
+}
+
+// RecoveryCodesVersion returns the value of the "recovery_codes_version" field in the mutation.
+func (m *UserMutation) RecoveryCodesVersion() (r int, exists bool) {
+	v := m.recovery_codes_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecoveryCodesVersion returns the old "recovery_codes_version" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldRecoveryCodesVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecoveryCodesVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecoveryCodesVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecoveryCodesVersion: %w", err)
+	}
+	return oldValue.RecoveryCodesVersion, nil
+}
+
+// AddRecoveryCodesVersion adds i to the "recovery_codes_version" field.
+func (m *UserMutation) AddRecoveryCodesVersion(i int) {
+	if m.addrecovery_codes_version != nil {
+		*m.addrecovery_codes_version += i
+	} else {
+		m.addrecovery_codes_version = &i
+	}
+}
+
+// AddedRecoveryCodesVersion returns the value that was added to the "recovery_codes_version" field in this mutation.
+func (m *UserMutation) AddedRecoveryCodesVersion() (r int, exists bool) {
+	v := m.addrecovery_codes_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRecoveryCodesVersion resets all changes to the "recovery_codes_version" field.
+func (m *UserMutation) ResetRecoveryCodesVersion() {
+	m.recovery_codes_version = nil
+	m.addrecovery_codes_version = nil
 }
 
 // SetCreatedAt sets the "created_at" field.
@@ -8561,7 +8677,7 @@ func (m *UserMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 13)
 	if m.username != nil {
 		fields = append(fields, user.FieldUsername)
 	}
@@ -8586,8 +8702,14 @@ func (m *UserMutation) Fields() []string {
 	if m.totp_confirmed_at != nil {
 		fields = append(fields, user.FieldTotpConfirmedAt)
 	}
+	if m.totp_last_step != nil {
+		fields = append(fields, user.FieldTotpLastStep)
+	}
 	if m.recovery_code_hashes != nil {
 		fields = append(fields, user.FieldRecoveryCodeHashes)
+	}
+	if m.recovery_codes_version != nil {
+		fields = append(fields, user.FieldRecoveryCodesVersion)
 	}
 	if m.created_at != nil {
 		fields = append(fields, user.FieldCreatedAt)
@@ -8619,8 +8741,12 @@ func (m *UserMutation) Field(name string) (ent.Value, bool) {
 		return m.TotpEnabled()
 	case user.FieldTotpConfirmedAt:
 		return m.TotpConfirmedAt()
+	case user.FieldTotpLastStep:
+		return m.TotpLastStep()
 	case user.FieldRecoveryCodeHashes:
 		return m.RecoveryCodeHashes()
+	case user.FieldRecoveryCodesVersion:
+		return m.RecoveryCodesVersion()
 	case user.FieldCreatedAt:
 		return m.CreatedAt()
 	case user.FieldUpdatedAt:
@@ -8650,8 +8776,12 @@ func (m *UserMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldTotpEnabled(ctx)
 	case user.FieldTotpConfirmedAt:
 		return m.OldTotpConfirmedAt(ctx)
+	case user.FieldTotpLastStep:
+		return m.OldTotpLastStep(ctx)
 	case user.FieldRecoveryCodeHashes:
 		return m.OldRecoveryCodeHashes(ctx)
+	case user.FieldRecoveryCodesVersion:
+		return m.OldRecoveryCodesVersion(ctx)
 	case user.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case user.FieldUpdatedAt:
@@ -8721,12 +8851,26 @@ func (m *UserMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetTotpConfirmedAt(v)
 		return nil
+	case user.FieldTotpLastStep:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTotpLastStep(v)
+		return nil
 	case user.FieldRecoveryCodeHashes:
 		v, ok := value.([]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRecoveryCodeHashes(v)
+		return nil
+	case user.FieldRecoveryCodesVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecoveryCodesVersion(v)
 		return nil
 	case user.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -8753,6 +8897,12 @@ func (m *UserMutation) AddedFields() []string {
 	if m.addtoken_version != nil {
 		fields = append(fields, user.FieldTokenVersion)
 	}
+	if m.addtotp_last_step != nil {
+		fields = append(fields, user.FieldTotpLastStep)
+	}
+	if m.addrecovery_codes_version != nil {
+		fields = append(fields, user.FieldRecoveryCodesVersion)
+	}
 	return fields
 }
 
@@ -8763,6 +8913,10 @@ func (m *UserMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case user.FieldTokenVersion:
 		return m.AddedTokenVersion()
+	case user.FieldTotpLastStep:
+		return m.AddedTotpLastStep()
+	case user.FieldRecoveryCodesVersion:
+		return m.AddedRecoveryCodesVersion()
 	}
 	return nil, false
 }
@@ -8778,6 +8932,20 @@ func (m *UserMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddTokenVersion(v)
+		return nil
+	case user.FieldTotpLastStep:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTotpLastStep(v)
+		return nil
+	case user.FieldRecoveryCodesVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecoveryCodesVersion(v)
 		return nil
 	}
 	return fmt.Errorf("unknown User numeric field %s", name)
@@ -8845,8 +9013,14 @@ func (m *UserMutation) ResetField(name string) error {
 	case user.FieldTotpConfirmedAt:
 		m.ResetTotpConfirmedAt()
 		return nil
+	case user.FieldTotpLastStep:
+		m.ResetTotpLastStep()
+		return nil
 	case user.FieldRecoveryCodeHashes:
 		m.ResetRecoveryCodeHashes()
+		return nil
+	case user.FieldRecoveryCodesVersion:
+		m.ResetRecoveryCodesVersion()
 		return nil
 	case user.FieldCreatedAt:
 		m.ResetCreatedAt()

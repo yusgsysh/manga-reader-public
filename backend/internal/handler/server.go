@@ -32,6 +32,9 @@ type Server struct {
 	Client *http.Client
 	DB     *database.DB
 	Cache  ImageCache
+	// spriteCache keeps recently decoded sprites for sequential crop-cache
+	// misses; see decoded_sprite_cache.go. The zero value is ready to use.
+	spriteCache decodedSpriteCache
 	// Archive is the optional ZIP archive object store. It is fully independent
 	// from Cache: either, both, or neither may be configured.
 	Archive storage.ObjectStorage

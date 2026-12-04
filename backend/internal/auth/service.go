@@ -73,10 +73,7 @@ type Service struct {
 	// never be mistaken for an access token.
 	mfaTokens *tokenManager
 	// totpKey seals TOTP secrets at rest (AES-256-GCM).
-	totpKey []byte
-	// totpMu serializes recovery-code consumption so a one-time code cannot be
-	// redeemed twice by two concurrent requests.
-	totpMu      sync.Mutex
+	totpKey     []byte
 	totpClients map[string]*loginBucket
 }
 

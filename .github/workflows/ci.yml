@@ -63,6 +63,9 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Benchmark guard
+        run: bash scripts/bench_guard.sh
+
   # ------------------------------------------------------------
   # Frontend: install / lint / unit tests / production build
   # ------------------------------------------------------------

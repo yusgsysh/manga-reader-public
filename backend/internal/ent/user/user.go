@@ -30,8 +30,12 @@ const (
 	FieldTotpEnabled = "totp_enabled"
 	// FieldTotpConfirmedAt holds the string denoting the totp_confirmed_at field in the database.
 	FieldTotpConfirmedAt = "totp_confirmed_at"
+	// FieldTotpLastStep holds the string denoting the totp_last_step field in the database.
+	FieldTotpLastStep = "totp_last_step"
 	// FieldRecoveryCodeHashes holds the string denoting the recovery_code_hashes field in the database.
 	FieldRecoveryCodeHashes = "recovery_code_hashes"
+	// FieldRecoveryCodesVersion holds the string denoting the recovery_codes_version field in the database.
+	FieldRecoveryCodesVersion = "recovery_codes_version"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -51,7 +55,9 @@ var Columns = []string{
 	FieldTotpSecretCiphertext,
 	FieldTotpEnabled,
 	FieldTotpConfirmedAt,
+	FieldTotpLastStep,
 	FieldRecoveryCodeHashes,
+	FieldRecoveryCodesVersion,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -81,6 +87,10 @@ var (
 	DefaultTotpSecretCiphertext string
 	// DefaultTotpEnabled holds the default value on creation for the "totp_enabled" field.
 	DefaultTotpEnabled bool
+	// DefaultTotpLastStep holds the default value on creation for the "totp_last_step" field.
+	DefaultTotpLastStep int64
+	// DefaultRecoveryCodesVersion holds the default value on creation for the "recovery_codes_version" field.
+	DefaultRecoveryCodesVersion int
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -137,6 +147,16 @@ func ByTotpEnabled(opts ...sql.OrderTermOption) OrderOption {
 // ByTotpConfirmedAt orders the results by the totp_confirmed_at field.
 func ByTotpConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTotpConfirmedAt, opts...).ToFunc()
+}
+
+// ByTotpLastStep orders the results by the totp_last_step field.
+func ByTotpLastStep(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTotpLastStep, opts...).ToFunc()
+}
+
+// ByRecoveryCodesVersion orders the results by the recovery_codes_version field.
+func ByRecoveryCodesVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecoveryCodesVersion, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

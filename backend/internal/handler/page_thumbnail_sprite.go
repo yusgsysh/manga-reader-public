@@ -217,8 +217,9 @@ func (s *Server) resolveGalleryPageThumbFromStream(
 // one bitmap (and the one sheet) once no matter how many cells are cropped at
 // once.
 type decodedSprite struct {
-	img   image.Image
-	lease *membudget.Lease
+	img    image.Image
+	lease  *membudget.Lease
+	weight int64
 }
 
 // spriteDecodeGroup shares one decode of a sprite across the concurrent crop
@@ -232,9 +233,22 @@ var spriteDecodeGroup singleflight.Group
 // plus the decoded bitmap for the duration of the crop, and shares the decode —
 // and its reservation — with concurrent crops of other cells of the same sprite.
 func (s *Server) cropSprite(ctx context.Context, spriteURL string, sprite []byte, rect image.Rectangle) ([]byte, error) {
+	// A sequential burst (or a later scroll) can miss the crop cache after the
+	// previous decode flight has finished; reuse its bitmap instead of paying
+	// another full decode.
+	if shared, ok := s.spriteCache.get(spriteURL); ok {
+		metrics.ObserveImageCache("sprite_decode", "hit")
+		defer shared.lease.Release()
+		return imageproc.CropDecoded(shared.img, rect)
+	}
+	metrics.ObserveImageCache("sprite_decode", "miss")
+
 	var leader bool
 	v, sfErr, _ := spriteDecodeGroup.Do("decode:"+spriteURL, func() (any, error) {
 		leader = true
+		if shared, ok := s.spriteCache.get(spriteURL); ok {
+			return shared, nil
+		}
 		cfg, err := imageproc.ProbeSprite(sprite)
 		if err != nil {
 			return nil, err
@@ -249,7 +263,7 @@ func (s *Server) cropSprite(ctx context.Context, spriteURL string, sprite []byte
 			lease.Release()
 			return nil, err
 		}
-		return &decodedSprite{img: img, lease: lease}, nil
+		return &decodedSprite{img: img, lease: lease, weight: weight}, nil
 	})
 	if sfErr != nil {
 		return nil, sfErr
@@ -258,6 +272,7 @@ func (s *Server) cropSprite(ctx context.Context, spriteURL string, sprite []byte
 	if !leader {
 		shared.lease.Retain()
 	}
+	s.spriteCache.put(spriteURL, shared)
 	defer shared.lease.Release()
 	return imageproc.CropDecoded(shared.img, rect)
 }

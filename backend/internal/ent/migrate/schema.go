@@ -37,6 +37,11 @@ var (
 		PrimaryKey: []*schema.Column{BookshelfColumns[0]},
 		Indexes: []*schema.Index{
 			{
+				Name:    "bookshelf_user_id_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{BookshelfColumns[1], BookshelfColumns[5]},
+			},
+			{
 				Name:    "bookshelf_user_id_gallery_id_token",
 				Unique:  true,
 				Columns: []*schema.Column{BookshelfColumns[1], BookshelfColumns[2], BookshelfColumns[3]},
@@ -168,6 +173,11 @@ var (
 		PrimaryKey: []*schema.Column{ReadingProgressColumns[0]},
 		Indexes: []*schema.Index{
 			{
+				Name:    "readingprogress_user_id_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{ReadingProgressColumns[1], ReadingProgressColumns[8]},
+			},
+			{
 				Name:    "readingprogress_user_id_gallery_id_token",
 				Unique:  true,
 				Columns: []*schema.Column{ReadingProgressColumns[1], ReadingProgressColumns[2], ReadingProgressColumns[3]},
@@ -250,7 +260,9 @@ var (
 		{Name: "totp_secret_ciphertext", Type: field.TypeString, Default: ""},
 		{Name: "totp_enabled", Type: field.TypeBool, Default: false},
 		{Name: "totp_confirmed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "totp_last_step", Type: field.TypeInt64, Default: 0},
 		{Name: "recovery_code_hashes", Type: field.TypeJSON, Nullable: true},
+		{Name: "recovery_codes_version", Type: field.TypeInt, Default: 0},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 	}

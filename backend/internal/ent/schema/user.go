@@ -68,12 +68,23 @@ func (User) Fields() []ent.Field {
 		field.Time("totp_confirmed_at").
 			Optional().
 			Nillable(),
+		// totp_last_step is the RFC 6238 time-step of the most recently accepted
+		// TOTP code. Verification only succeeds when the matched step is strictly
+		// greater, so a code cannot be replayed inside the +/-1 step skew window.
+		field.Int64("totp_last_step").
+			Default(0),
 		// recovery_code_hashes holds one-way HMAC-SHA256 hashes of unused
 		// one-time recovery codes. Plaintext codes are returned only once, at
 		// enable/regenerate time, and are removed as they are used.
 		field.JSON("recovery_code_hashes", []string{}).
 			Optional().
 			Sensitive(),
+		// recovery_codes_version is bumped on every write to
+		// recovery_code_hashes. Consumption uses it as an optimistic
+		// compare-and-swap so a code cannot be redeemed twice by two instances
+		// racing on the same row.
+		field.Int("recovery_codes_version").
+			Default(0),
 		field.Time("created_at").
 			Default(time.Now).
 			Immutable(),

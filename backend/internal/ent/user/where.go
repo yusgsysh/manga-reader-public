@@ -95,6 +95,16 @@ func TotpConfirmedAt(v time.Time) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldTotpConfirmedAt, v))
 }
 
+// TotpLastStep applies equality check predicate on the "totp_last_step" field. It's identical to TotpLastStepEQ.
+func TotpLastStep(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldTotpLastStep, v))
+}
+
+// RecoveryCodesVersion applies equality check predicate on the "recovery_codes_version" field. It's identical to RecoveryCodesVersionEQ.
+func RecoveryCodesVersion(v int) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldRecoveryCodesVersion, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
@@ -530,6 +540,46 @@ func TotpConfirmedAtNotNil() predicate.User {
 	return predicate.User(sql.FieldNotNull(FieldTotpConfirmedAt))
 }
 
+// TotpLastStepEQ applies the EQ predicate on the "totp_last_step" field.
+func TotpLastStepEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldTotpLastStep, v))
+}
+
+// TotpLastStepNEQ applies the NEQ predicate on the "totp_last_step" field.
+func TotpLastStepNEQ(v int64) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldTotpLastStep, v))
+}
+
+// TotpLastStepIn applies the In predicate on the "totp_last_step" field.
+func TotpLastStepIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldIn(FieldTotpLastStep, vs...))
+}
+
+// TotpLastStepNotIn applies the NotIn predicate on the "totp_last_step" field.
+func TotpLastStepNotIn(vs ...int64) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldTotpLastStep, vs...))
+}
+
+// TotpLastStepGT applies the GT predicate on the "totp_last_step" field.
+func TotpLastStepGT(v int64) predicate.User {
+	return predicate.User(sql.FieldGT(FieldTotpLastStep, v))
+}
+
+// TotpLastStepGTE applies the GTE predicate on the "totp_last_step" field.
+func TotpLastStepGTE(v int64) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldTotpLastStep, v))
+}
+
+// TotpLastStepLT applies the LT predicate on the "totp_last_step" field.
+func TotpLastStepLT(v int64) predicate.User {
+	return predicate.User(sql.FieldLT(FieldTotpLastStep, v))
+}
+
+// TotpLastStepLTE applies the LTE predicate on the "totp_last_step" field.
+func TotpLastStepLTE(v int64) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldTotpLastStep, v))
+}
+
 // RecoveryCodeHashesIsNil applies the IsNil predicate on the "recovery_code_hashes" field.
 func RecoveryCodeHashesIsNil() predicate.User {
 	return predicate.User(sql.FieldIsNull(FieldRecoveryCodeHashes))
@@ -538,6 +588,46 @@ func RecoveryCodeHashesIsNil() predicate.User {
 // RecoveryCodeHashesNotNil applies the NotNil predicate on the "recovery_code_hashes" field.
 func RecoveryCodeHashesNotNil() predicate.User {
 	return predicate.User(sql.FieldNotNull(FieldRecoveryCodeHashes))
+}
+
+// RecoveryCodesVersionEQ applies the EQ predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionEQ(v int) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldRecoveryCodesVersion, v))
+}
+
+// RecoveryCodesVersionNEQ applies the NEQ predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionNEQ(v int) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldRecoveryCodesVersion, v))
+}
+
+// RecoveryCodesVersionIn applies the In predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionIn(vs ...int) predicate.User {
+	return predicate.User(sql.FieldIn(FieldRecoveryCodesVersion, vs...))
+}
+
+// RecoveryCodesVersionNotIn applies the NotIn predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionNotIn(vs ...int) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldRecoveryCodesVersion, vs...))
+}
+
+// RecoveryCodesVersionGT applies the GT predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionGT(v int) predicate.User {
+	return predicate.User(sql.FieldGT(FieldRecoveryCodesVersion, v))
+}
+
+// RecoveryCodesVersionGTE applies the GTE predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionGTE(v int) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldRecoveryCodesVersion, v))
+}
+
+// RecoveryCodesVersionLT applies the LT predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionLT(v int) predicate.User {
+	return predicate.User(sql.FieldLT(FieldRecoveryCodesVersion, v))
+}
+
+// RecoveryCodesVersionLTE applies the LTE predicate on the "recovery_codes_version" field.
+func RecoveryCodesVersionLTE(v int) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldRecoveryCodesVersion, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

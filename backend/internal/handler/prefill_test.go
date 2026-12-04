@@ -3,6 +3,7 @@ package handler
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -991,4 +992,63 @@ func isASCIIStr(s string) bool {
 		}
 	}
 	return true
+}
+
+// A failed cache write still finishes a page. The progress counters must count
+// it as done; otherwise GET /api/prefill/:id reports a job stuck below 100%
+// until it terminates.
+func TestPrefillCacheStoreFailureCountsProgress(t *testing.T) {
+	up := &prefillUpstream{}
+	_, server, cache := newPrefillTestServer(t, up)
+	cache.putErr = errors.New("object store down")
+
+	m := &prefillManager{}
+	run := &prefillRun{}
+	urls := pageURLs("1", "2")
+	status := m.processPages(server, t.Context(), run, ident.MustParse("00000000-0000-0000-0000-000000000001"), urls)
+
+	if status != prefillStatusCompleted {
+		t.Fatalf("status = %q, want %q", status, prefillStatusCompleted)
+	}
+	if run.done != len(urls) {
+		t.Errorf("done = %d, want %d", run.done, len(urls))
+	}
+	if run.failed != len(urls) {
+		t.Errorf("failed = %d, want %d", run.failed, len(urls))
+	}
+	if run.cached != 0 || run.fetched != 0 {
+		t.Errorf("cached/fetched = %d/%d, want 0/0", run.cached, run.fetched)
+	}
+	if len(run.errs) != len(urls) {
+		t.Errorf("errs = %d, want %d", len(run.errs), len(urls))
+	}
+}
+
+// Jobs left "running" by a crash must not stay stuck when the restart has no
+// storage configured: recover re-queues them and runJob fails them with a
+// clear error instead of leaving the row running forever.
+func TestPrefillRecoverQueuesJobsWithoutStorage(t *testing.T) {
+	client := newTestDB(t)
+	server := &Server{DB: &database.DB{Client: client}}
+	row := insertPrefillJob(t, client, prefillStatusRunning, []string{"https://exhentai.org/s/1"})
+
+	m := &prefillManager{}
+	m.recoverPending(server)
+	if got := client.PrefillJob.GetX(t.Context(), row.ID).Status; got != prefillStatusQueued {
+		t.Fatalf("status after recover = %q, want %q", got, prefillStatusQueued)
+	}
+
+	id, uid, ok := m.nextQueued(server)
+	if !ok {
+		t.Fatal("nextQueued = false, want the recovered job")
+	}
+	m.runJob(server, id, uid)
+
+	failed := client.PrefillJob.GetX(t.Context(), row.ID)
+	if failed.Status != prefillStatusFailed {
+		t.Fatalf("status after runJob = %q, want %q", failed.Status, prefillStatusFailed)
+	}
+	if len(failed.Errors) == 0 || !strings.Contains(failed.Errors[0].Error, "storage") {
+		t.Errorf("errors = %+v, want a storage-configured error", failed.Errors)
+	}
 }

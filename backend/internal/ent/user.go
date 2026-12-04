@@ -35,8 +35,12 @@ type User struct {
 	TotpEnabled bool `json:"totp_enabled,omitempty"`
 	// TotpConfirmedAt holds the value of the "totp_confirmed_at" field.
 	TotpConfirmedAt *time.Time `json:"totp_confirmed_at,omitempty"`
+	// TotpLastStep holds the value of the "totp_last_step" field.
+	TotpLastStep int64 `json:"totp_last_step,omitempty"`
 	// RecoveryCodeHashes holds the value of the "recovery_code_hashes" field.
 	RecoveryCodeHashes []string `json:"-"`
+	// RecoveryCodesVersion holds the value of the "recovery_codes_version" field.
+	RecoveryCodesVersion int `json:"recovery_codes_version,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -55,7 +59,7 @@ func (*User) scanValues(columns []string) ([]any, error) {
 			values[i] = new(ident.UUID)
 		case user.FieldTotpEnabled:
 			values[i] = new(sql.NullBool)
-		case user.FieldTokenVersion:
+		case user.FieldTokenVersion, user.FieldTotpLastStep, user.FieldRecoveryCodesVersion:
 			values[i] = new(sql.NullInt64)
 		case user.FieldUsername, user.FieldPasswordHash, user.FieldRole, user.FieldStatus, user.FieldTotpSecretCiphertext:
 			values[i] = new(sql.NullString)
@@ -131,6 +135,12 @@ func (_m *User) assignValues(columns []string, values []any) error {
 				_m.TotpConfirmedAt = new(time.Time)
 				*_m.TotpConfirmedAt = value.Time
 			}
+		case user.FieldTotpLastStep:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field totp_last_step", values[i])
+			} else if value.Valid {
+				_m.TotpLastStep = value.Int64
+			}
 		case user.FieldRecoveryCodeHashes:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field recovery_code_hashes", values[i])
@@ -138,6 +148,12 @@ func (_m *User) assignValues(columns []string, values []any) error {
 				if err := json.Unmarshal(*value, &_m.RecoveryCodeHashes); err != nil {
 					return fmt.Errorf("unmarshal field recovery_code_hashes: %w", err)
 				}
+			}
+		case user.FieldRecoveryCodesVersion:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field recovery_codes_version", values[i])
+			} else if value.Valid {
+				_m.RecoveryCodesVersion = int(value.Int64)
 			}
 		case user.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -211,7 +227,13 @@ func (_m *User) String() string {
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")
+	builder.WriteString("totp_last_step=")
+	builder.WriteString(fmt.Sprintf("%v", _m.TotpLastStep))
+	builder.WriteString(", ")
 	builder.WriteString("recovery_code_hashes=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("recovery_codes_version=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RecoveryCodesVersion))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

@@ -154,6 +154,27 @@ func (_u *UserUpdate) ClearTotpConfirmedAt() *UserUpdate {
 	return _u
 }
 
+// SetTotpLastStep sets the "totp_last_step" field.
+func (_u *UserUpdate) SetTotpLastStep(v int64) *UserUpdate {
+	_u.mutation.ResetTotpLastStep()
+	_u.mutation.SetTotpLastStep(v)
+	return _u
+}
+
+// SetNillableTotpLastStep sets the "totp_last_step" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableTotpLastStep(v *int64) *UserUpdate {
+	if v != nil {
+		_u.SetTotpLastStep(*v)
+	}
+	return _u
+}
+
+// AddTotpLastStep adds value to the "totp_last_step" field.
+func (_u *UserUpdate) AddTotpLastStep(v int64) *UserUpdate {
+	_u.mutation.AddTotpLastStep(v)
+	return _u
+}
+
 // SetRecoveryCodeHashes sets the "recovery_code_hashes" field.
 func (_u *UserUpdate) SetRecoveryCodeHashes(v []string) *UserUpdate {
 	_u.mutation.SetRecoveryCodeHashes(v)
@@ -169,6 +190,27 @@ func (_u *UserUpdate) AppendRecoveryCodeHashes(v []string) *UserUpdate {
 // ClearRecoveryCodeHashes clears the value of the "recovery_code_hashes" field.
 func (_u *UserUpdate) ClearRecoveryCodeHashes() *UserUpdate {
 	_u.mutation.ClearRecoveryCodeHashes()
+	return _u
+}
+
+// SetRecoveryCodesVersion sets the "recovery_codes_version" field.
+func (_u *UserUpdate) SetRecoveryCodesVersion(v int) *UserUpdate {
+	_u.mutation.ResetRecoveryCodesVersion()
+	_u.mutation.SetRecoveryCodesVersion(v)
+	return _u
+}
+
+// SetNillableRecoveryCodesVersion sets the "recovery_codes_version" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableRecoveryCodesVersion(v *int) *UserUpdate {
+	if v != nil {
+		_u.SetRecoveryCodesVersion(*v)
+	}
+	return _u
+}
+
+// AddRecoveryCodesVersion adds value to the "recovery_codes_version" field.
+func (_u *UserUpdate) AddRecoveryCodesVersion(v int) *UserUpdate {
+	_u.mutation.AddRecoveryCodesVersion(v)
 	return _u
 }
 
@@ -276,6 +318,12 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.TotpConfirmedAtCleared() {
 		_spec.ClearField(user.FieldTotpConfirmedAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.TotpLastStep(); ok {
+		_spec.SetField(user.FieldTotpLastStep, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedTotpLastStep(); ok {
+		_spec.AddField(user.FieldTotpLastStep, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.RecoveryCodeHashes(); ok {
 		_spec.SetField(user.FieldRecoveryCodeHashes, field.TypeJSON, value)
 	}
@@ -286,6 +334,12 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.RecoveryCodeHashesCleared() {
 		_spec.ClearField(user.FieldRecoveryCodeHashes, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RecoveryCodesVersion(); ok {
+		_spec.SetField(user.FieldRecoveryCodesVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRecoveryCodesVersion(); ok {
+		_spec.AddField(user.FieldRecoveryCodesVersion, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(user.FieldUpdatedAt, field.TypeTime, value)
@@ -435,6 +489,27 @@ func (_u *UserUpdateOne) ClearTotpConfirmedAt() *UserUpdateOne {
 	return _u
 }
 
+// SetTotpLastStep sets the "totp_last_step" field.
+func (_u *UserUpdateOne) SetTotpLastStep(v int64) *UserUpdateOne {
+	_u.mutation.ResetTotpLastStep()
+	_u.mutation.SetTotpLastStep(v)
+	return _u
+}
+
+// SetNillableTotpLastStep sets the "totp_last_step" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableTotpLastStep(v *int64) *UserUpdateOne {
+	if v != nil {
+		_u.SetTotpLastStep(*v)
+	}
+	return _u
+}
+
+// AddTotpLastStep adds value to the "totp_last_step" field.
+func (_u *UserUpdateOne) AddTotpLastStep(v int64) *UserUpdateOne {
+	_u.mutation.AddTotpLastStep(v)
+	return _u
+}
+
 // SetRecoveryCodeHashes sets the "recovery_code_hashes" field.
 func (_u *UserUpdateOne) SetRecoveryCodeHashes(v []string) *UserUpdateOne {
 	_u.mutation.SetRecoveryCodeHashes(v)
@@ -450,6 +525,27 @@ func (_u *UserUpdateOne) AppendRecoveryCodeHashes(v []string) *UserUpdateOne {
 // ClearRecoveryCodeHashes clears the value of the "recovery_code_hashes" field.
 func (_u *UserUpdateOne) ClearRecoveryCodeHashes() *UserUpdateOne {
 	_u.mutation.ClearRecoveryCodeHashes()
+	return _u
+}
+
+// SetRecoveryCodesVersion sets the "recovery_codes_version" field.
+func (_u *UserUpdateOne) SetRecoveryCodesVersion(v int) *UserUpdateOne {
+	_u.mutation.ResetRecoveryCodesVersion()
+	_u.mutation.SetRecoveryCodesVersion(v)
+	return _u
+}
+
+// SetNillableRecoveryCodesVersion sets the "recovery_codes_version" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableRecoveryCodesVersion(v *int) *UserUpdateOne {
+	if v != nil {
+		_u.SetRecoveryCodesVersion(*v)
+	}
+	return _u
+}
+
+// AddRecoveryCodesVersion adds value to the "recovery_codes_version" field.
+func (_u *UserUpdateOne) AddRecoveryCodesVersion(v int) *UserUpdateOne {
+	_u.mutation.AddRecoveryCodesVersion(v)
 	return _u
 }
 
@@ -587,6 +683,12 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	if _u.mutation.TotpConfirmedAtCleared() {
 		_spec.ClearField(user.FieldTotpConfirmedAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.TotpLastStep(); ok {
+		_spec.SetField(user.FieldTotpLastStep, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedTotpLastStep(); ok {
+		_spec.AddField(user.FieldTotpLastStep, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.RecoveryCodeHashes(); ok {
 		_spec.SetField(user.FieldRecoveryCodeHashes, field.TypeJSON, value)
 	}
@@ -597,6 +699,12 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if _u.mutation.RecoveryCodeHashesCleared() {
 		_spec.ClearField(user.FieldRecoveryCodeHashes, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RecoveryCodesVersion(); ok {
+		_spec.SetField(user.FieldRecoveryCodesVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRecoveryCodesVersion(); ok {
+		_spec.AddField(user.FieldRecoveryCodesVersion, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(user.FieldUpdatedAt, field.TypeTime, value)

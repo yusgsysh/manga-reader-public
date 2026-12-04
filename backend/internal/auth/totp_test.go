@@ -1,14 +1,21 @@
 package auth
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/pquerna/otp/totp"
+	_ "modernc.org/sqlite"
+
+	"manga-reader/internal/ent"
 )
 
 type totpSetupResponse struct {
@@ -151,6 +158,119 @@ func TestTOTPEnrollmentAndLogin(t *testing.T) {
 	}
 	if len(recoveryCodes) != 10 {
 		t.Fatalf("recovery codes = %d", len(recoveryCodes))
+	}
+}
+
+func TestTOTPCodeCannotBeReplayed(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	token, _ := login(t, r, "admin", "password123")
+	secret, _ := enableTOTP(t, r, token)
+
+	code, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatalf("generate code: %v", err)
+	}
+
+	challenge, _ := passwordLogin(t, r)
+	if got := verifyTOTP(t, r, challenge.MFAToken, code); got.Code != http.StatusOK {
+		t.Fatalf("first verify = %d, want 200 (%s)", got.Code, got.Body.String())
+	}
+
+	// The same code inside the +/-1 step skew window must not log in twice.
+	challenge, _ = passwordLogin(t, r)
+	if got := verifyTOTP(t, r, challenge.MFAToken, code); got.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed code = %d, want 401 (%s)", got.Code, got.Body.String())
+	}
+
+	// The next step's code is still accepted, so a reused code does not lock
+	// the account out for longer than the skew window.
+	next, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatalf("generate next code: %v", err)
+	}
+	challenge, _ = passwordLogin(t, r)
+	if got := verifyTOTP(t, r, challenge.MFAToken, next); got.Code != http.StatusOK {
+		t.Fatalf("next step verify = %d, want 200 (%s)", got.Code, got.Body.String())
+	}
+}
+
+// TestRecoveryCodeSingleUseAcrossInstances runs two Service values against the
+// same database file, simulating two replicas. The version CAS must let
+// exactly one redeem the code.
+func TestRecoveryCodeSingleUseAcrossInstances(t *testing.T) {
+	dsn := "file:" + filepath.Join(t.TempDir(), "auth.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	open := func() *ent.Client {
+		conn, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatalf("open db: %v", err)
+		}
+		conn.SetMaxOpenConns(1)
+		client := ent.NewClient(ent.Driver(entsql.OpenDB("sqlite3", conn)))
+		t.Cleanup(func() { client.Close() })
+		return client
+	}
+
+	c1 := open()
+	if err := c1.Schema.Create(t.Context()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	svc1 := New(c1, testConfig(strings.Repeat("k", 32)))
+	if _, err := svc1.EnsureAdmin(t.Context()); err != nil {
+		t.Fatalf("EnsureAdmin: %v", err)
+	}
+	c2 := open()
+	svc2 := New(c2, testConfig(strings.Repeat("k", 32)))
+
+	u, err := c1.User.Query().Only(t.Context())
+	if err != nil {
+		t.Fatalf("load user: %v", err)
+	}
+	plain, hashes, err := svc1.newRecoveryCodes()
+	if err != nil {
+		t.Fatalf("new recovery codes: %v", err)
+	}
+	if err := c1.User.UpdateOneID(u.ID).
+		SetRecoveryCodeHashes(hashes).
+		AddRecoveryCodesVersion(1).
+		Exec(t.Context()); err != nil {
+		t.Fatalf("seed hashes: %v", err)
+	}
+
+	start := make(chan struct{})
+	results := make(chan bool, 2)
+	var wg sync.WaitGroup
+	for _, svc := range []*Service{svc1, svc2} {
+		wg.Add(1)
+		go func(s *Service) {
+			defer wg.Done()
+			<-start
+			ok, err := s.consumeRecoveryCode(t.Context(), u.ID, plain[0])
+			if err != nil {
+				t.Errorf("consume: %v", err)
+			}
+			results <- ok
+		}(svc)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	redeemed := 0
+	for ok := range results {
+		if ok {
+			redeemed++
+		}
+	}
+	if redeemed != 1 {
+		t.Fatalf("redeemed %d times, want exactly 1", redeemed)
+	}
+	row, err := c2.User.Get(t.Context(), u.ID)
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if len(row.RecoveryCodeHashes) != len(hashes)-1 {
+		t.Fatalf("remaining hashes = %d, want %d", len(row.RecoveryCodeHashes), len(hashes)-1)
 	}
 }
 

@@ -198,6 +198,10 @@ type mockImageCache struct {
 	mu      sync.RWMutex
 	objects map[string]mockCacheEntry
 
+	// putErr, when set, makes every write fail while reads still work; used to
+	// exercise the cache-store-failure paths.
+	putErr error
+
 	// bufferedGets / streamGets count which read path callers used, so tests
 	// can assert cache hits go through the streaming fast path.
 	bufferedGets atomic.Int32
@@ -244,6 +248,9 @@ func (m *mockImageCache) Put(ctx context.Context, key string, data []byte, conte
 }
 
 func (m *mockImageCache) PutWithMeta(_ context.Context, key string, data []byte, contentType string, meta map[string]string, cacheControl string) error {
+	if m.putErr != nil {
+		return m.putErr
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.objects[key] = mockCacheEntry{data: data, contentType: contentType, exists: true}

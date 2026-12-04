@@ -21,6 +21,43 @@ const maxListingPage = 50
 // maxDBPage bounds DB-offset pagination so page*pageSize cannot overflow int.
 const maxDBPage = 1_000_000
 
+// listingResult is the JSON shape shared by search and gallery-list responses.
+type listingResult struct {
+	ID       int64                 `json:"id"`
+	Token    string                `json:"token"`
+	Title    string                `json:"title"`
+	Category model.GalleryCategory `json:"category"`
+	Cover    string                `json:"cover"`
+	Posted   string                `json:"posted"`
+	Rating   float64               `json:"rating"`
+	URL      string                `json:"url"`
+	Tags     []string              `json:"tags"`
+	Uploader string                `json:"uploader"`
+	Pages    int                   `json:"pages"`
+	Domain   string                `json:"domain"`
+}
+
+func listingItems(results []model.SearchResult) []listingResult {
+	items := make([]listingResult, len(results))
+	for i, r := range results {
+		items[i] = listingResult{
+			ID:       int64(r.GalleryID),
+			Token:    r.Token,
+			Title:    r.Title,
+			Category: model.MapCategory(r.Cat),
+			Cover:    r.Cover,
+			Posted:   r.Posted,
+			Rating:   r.Rating,
+			URL:      r.URL,
+			Tags:     r.Tags,
+			Uploader: r.Uploader,
+			Pages:    r.Pages,
+			Domain:   r.Domain,
+		}
+	}
+	return items
+}
+
 func (s *Server) handleSearch(c *gin.Context) {
 	keyword := c.Query("q")
 	categoryStr := c.Query("categories")
@@ -65,38 +102,7 @@ func (s *Server) handleSearch(c *gin.Context) {
 		return
 	}
 
-	type searchResult struct {
-		ID       int64                 `json:"id"`
-		Token    string                `json:"token"`
-		Title    string                `json:"title"`
-		Category model.GalleryCategory `json:"category"`
-		Cover    string                `json:"cover"`
-		Posted   string                `json:"posted"`
-		Rating   float64               `json:"rating"`
-		URL      string                `json:"url"`
-		Tags     []string              `json:"tags"`
-		Uploader string                `json:"uploader"`
-		Pages    int                   `json:"pages"`
-		Domain   string                `json:"domain"`
-	}
-
-	items := make([]searchResult, len(results))
-	for i, r := range results {
-		items[i] = searchResult{
-			ID:       int64(r.GalleryID),
-			Token:    r.Token,
-			Title:    r.Title,
-			Category: model.MapCategory(r.Cat),
-			Cover:    r.Cover,
-			Posted:   r.Posted,
-			Rating:   r.Rating,
-			URL:      r.URL,
-			Tags:     r.Tags,
-			Uploader: r.Uploader,
-			Pages:    r.Pages,
-			Domain:   r.Domain,
-		}
-	}
+	items := listingItems(results)
 
 	const pageSize = 25
 	totalPages := (total + pageSize - 1) / pageSize
@@ -152,38 +158,7 @@ func (s *Server) handleGalleryListAt(c *gin.Context, listPath string) {
 		return
 	}
 
-	type galleryResult struct {
-		ID       int64                 `json:"id"`
-		Token    string                `json:"token"`
-		Title    string                `json:"title"`
-		Category model.GalleryCategory `json:"category"`
-		Cover    string                `json:"cover"`
-		Posted   string                `json:"posted"`
-		Rating   float64               `json:"rating"`
-		URL      string                `json:"url"`
-		Tags     []string              `json:"tags"`
-		Uploader string                `json:"uploader"`
-		Pages    int                   `json:"pages"`
-		Domain   string                `json:"domain"`
-	}
-
-	items := make([]galleryResult, len(results))
-	for i, r := range results {
-		items[i] = galleryResult{
-			ID:       int64(r.GalleryID),
-			Token:    r.Token,
-			Title:    r.Title,
-			Category: model.MapCategory(r.Cat),
-			Cover:    r.Cover,
-			Posted:   r.Posted,
-			Rating:   r.Rating,
-			URL:      r.URL,
-			Tags:     r.Tags,
-			Uploader: r.Uploader,
-			Pages:    r.Pages,
-			Domain:   r.Domain,
-		}
-	}
+	items := listingItems(results)
 
 	httpx.JSON(c, http.StatusOK, gin.H{
 		"page":      page,
