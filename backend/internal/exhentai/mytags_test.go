@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	json "encoding/json/v2"
-
-	"github.com/PuerkitoBio/goquery"
 )
 
 // myTagsFixture mirrors the real /mytags markup (ids, classes, attribute
@@ -82,17 +80,8 @@ func newRewriteClient(mockURL string) *http.Client {
 	return &http.Client{Transport: &rewriteTransport{mockURL: mockURL}}
 }
 
-func fixtureDoc(t *testing.T, html string) *goquery.Document {
-	t.Helper()
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
-	if err != nil {
-		t.Fatalf("parse fixture: %v", err)
-	}
-	return doc
-}
-
 func TestParseMyTags(t *testing.T) {
-	snapshot, err := parseMyTags(fixtureDoc(t, myTagsFixture))
+	snapshot, err := parseMyTags([]byte(myTagsFixture))
 	if err != nil {
 		t.Fatalf("parseMyTags: %v", err)
 	}
@@ -134,7 +123,7 @@ func TestParseMyTags(t *testing.T) {
 }
 
 func TestParseMyTags_MissingCredentials(t *testing.T) {
-	_, err := parseMyTags(fixtureDoc(t, `<html><body><p>login</p></body></html>`))
+	_, err := parseMyTags([]byte(`<html><body><p>login</p></body></html>`))
 	if err == nil {
 		t.Fatal("expected error for page without apiuid/apikey")
 	}

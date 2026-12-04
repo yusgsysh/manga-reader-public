@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PuerkitoBio/goquery"
-
 	json "encoding/json/v2"
 
+	"golang.org/x/net/html"
+
+	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/metrics"
 )
 
@@ -68,11 +69,11 @@ func myTagsURL(tagsetID int) string {
 // FetchMyTags GETs the My Tags page (bypassing the dedup window so a sync
 // always sees the current source state) and parses credentials + rows.
 func FetchMyTags(ctx context.Context, client *http.Client) (*MyTagsSnapshot, error) {
-	doc, err := httpGetDocDirect(ctx, client, myTagsURL(0))
+	data, err := httpGetPageDirect(ctx, client, myTagsURL(0))
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := parseMyTags(doc)
+	snapshot, err := parseMyTags(data)
 	if err != nil {
 		metrics.ObserveClassification(metrics.Endpoint(myTagsURL(0)), metrics.OutcomeError, http.StatusOK)
 		return nil, err
@@ -81,67 +82,162 @@ func FetchMyTags(ctx context.Context, client *http.Client) (*MyTagsSnapshot, err
 }
 
 // parseMyTags extracts apiuid/apikey, the active tagset, and every usertag
-// row from a My Tags document.
-func parseMyTags(doc *goquery.Document) (*MyTagsSnapshot, error) {
-	snapshot := &MyTagsSnapshot{}
+// row from a My Tags document in one streaming pass.
+func parseMyTags(data []byte) (*MyTagsSnapshot, error) {
+	var (
+		scriptText  strings.Builder
+		row         *userTagRow
+		rowDepth    int
+		rows        []*userTagRow
+		byID        = map[int64]*userTagRow{}
+		tagsetSet   bool
+		tagsetID    int
+		tagsetColor string
+		colorSet    bool
+		selectDepth int
+	)
 
-	doc.Find("script").EachWithBreak(func(_ int, s *goquery.Selection) bool {
-		text := s.Text()
-		if m := apiuidScriptRe.FindStringSubmatch(text); m != nil && snapshot.APIUID == 0 {
-			if uid, err := strconv.ParseInt(m[1], 10, 64); err == nil {
-				snapshot.APIUID = uid
+	s := htmlscan.New(data)
+	for s.Next() {
+		tok := s.Token()
+		switch tok.Type {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			id := tok.ID()
+			if row != nil && tok.ClassHas("gt") && !row.fallbackSet {
+				row.fallbackSet = true
+				row.fallbackTitle = strings.TrimSpace(tok.AttrOr("title", ""))
+			}
+			switch tok.Tag {
+			case "select":
+				if strings.HasPrefix(tok.AttrOr("onchange", ""), "change_tagset") {
+					selectDepth = s.Depth()
+				}
+			case "option":
+				if !tagsetSet && selectDepth != 0 && tok.HasAttr("selected") {
+					if v, err := strconv.Atoi(tok.AttrOr("value", "1")); err == nil && v > 0 {
+						tagsetSet = true
+						tagsetID = v
+					}
+				}
+			case "input":
+				if !colorSet && tok.AttrOr("name", "") == "tagset_color" {
+					colorSet = true
+					tagsetColor = strings.TrimSpace(tok.AttrOr("value", ""))
+				}
+			}
+
+			if idNum, ok := parseIDNum(id, "usertag_"); ok && idNum > 0 {
+				r := &userTagRow{id: idNum}
+				rows = append(rows, r)
+				byID[idNum] = r
+				row = r
+				rowDepth = s.Depth()
+			} else if idNum, ok := parseIDNum(id, "tagpreview_"); ok {
+				if r := byID[idNum]; r != nil && !r.previewFound {
+					r.previewFound = true
+					r.previewTitle = strings.TrimSpace(tok.AttrOr("title", ""))
+				}
+			} else if idNum, ok := parseIDNum(id, "tagwatch_"); ok {
+				if r := byID[idNum]; r != nil {
+					r.watch = r.watch || tok.HasAttr("checked")
+				}
+			} else if idNum, ok := parseIDNum(id, "taghide_"); ok {
+				if r := byID[idNum]; r != nil {
+					r.hide = r.hide || tok.HasAttr("checked")
+				}
+			} else if idNum, ok := parseIDNum(id, "tagcolor_"); ok {
+				if r := byID[idNum]; r != nil && !r.colorSet {
+					r.colorSet = true
+					r.color = strings.TrimSpace(tok.AttrOr("value", ""))
+				}
+			} else if idNum, ok := parseIDNum(id, "tagweight_"); ok {
+				if r := byID[idNum]; r != nil && !r.weightSet {
+					r.weightSet = true
+					r.weight = parseTagWeight(tok.AttrOr("value", ""))
+				}
+			}
+
+		case html.TextToken:
+			if s.InTag("script") {
+				scriptText.WriteString(tok.Text)
+			}
+
+		case html.EndTagToken:
+			if tok.Tag == "select" && selectDepth != 0 && s.Depth()+1 == selectDepth {
+				selectDepth = 0
+			}
+			if row != nil && tok.Tag == "div" && s.Depth()+1 == rowDepth {
+				row = nil
+				rowDepth = 0
 			}
 		}
-		if m := apikeyScriptRe.FindStringSubmatch(text); m != nil && snapshot.APIKey == "" {
-			snapshot.APIKey = m[1]
+	}
+
+	script := scriptText.String()
+	snapshot := &MyTagsSnapshot{}
+	if m := apiuidScriptRe.FindStringSubmatch(script); m != nil {
+		if uid, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			snapshot.APIUID = uid
 		}
-		return snapshot.APIUID == 0 || snapshot.APIKey == ""
-	})
+	}
+	if m := apikeyScriptRe.FindStringSubmatch(script); m != nil {
+		snapshot.APIKey = m[1]
+	}
 	if snapshot.APIUID == 0 || snapshot.APIKey == "" {
 		return nil, fmt.Errorf("%w: mytags page missing apiuid/apikey", ErrParsingFailed)
 	}
 
-	// Active tagset from the tagset switcher; default to 1 when absent.
 	snapshot.TagsetID = 1
-	doc.Find(`select[onchange^="change_tagset"] option`).EachWithBreak(func(_ int, o *goquery.Selection) bool {
-		if _, selected := o.Attr("selected"); !selected {
-			return true
-		}
-		if v, err := strconv.Atoi(o.AttrOr("value", "1")); err == nil && v > 0 {
-			snapshot.TagsetID = v
-		}
-		return false
-	})
-	snapshot.TagsetColor = strings.TrimSpace(doc.Find(`input[name="tagset_color"]`).AttrOr("value", ""))
+	if tagsetSet {
+		snapshot.TagsetID = tagsetID
+	}
+	snapshot.TagsetColor = tagsetColor
 
-	// Tag rows: div#usertag_{id}; id 0 is the "add new tag" row, not a rule.
-	doc.Find(`div[id^="usertag_"]`).Each(func(_ int, row *goquery.Selection) {
-		idAttr, _ := row.Attr("id")
-		idStr := strings.TrimPrefix(idAttr, "usertag_")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil || id == 0 {
-			return
+	for _, r := range rows {
+		tagName := r.previewTitle
+		if !r.previewFound {
+			tagName = r.fallbackTitle
 		}
-		preview := doc.Find(fmt.Sprintf("#tagpreview_%d", id))
-		if preview.Length() == 0 {
-			// Fall back to a search within the row in case the id drifted.
-			preview = row.Find(".gt")
-		}
-		tagName := strings.TrimSpace(preview.AttrOr("title", ""))
 		if tagName == "" {
-			return
+			continue
 		}
 		snapshot.Tags = append(snapshot.Tags, UserTag{
-			TagID:  id,
+			TagID:  r.id,
 			Tag:    tagName,
-			Watch:  doc.Find(fmt.Sprintf("#tagwatch_%d", id)).Is(":checked"),
-			Hide:   doc.Find(fmt.Sprintf("#taghide_%d", id)).Is(":checked"),
-			Color:  strings.TrimSpace(doc.Find(fmt.Sprintf("#tagcolor_%d", id)).AttrOr("value", "")),
-			Weight: parseTagWeight(doc.Find(fmt.Sprintf("#tagweight_%d", id)).AttrOr("value", "")),
+			Watch:  r.watch,
+			Hide:   r.hide,
+			Color:  r.color,
+			Weight: r.weight,
 		})
-	})
+	}
 
 	return snapshot, nil
+}
+
+// userTagRow accumulates one #usertag_N row while streaming.
+type userTagRow struct {
+	id            int64
+	previewFound  bool
+	previewTitle  string
+	fallbackSet   bool
+	fallbackTitle string
+	watch         bool
+	hide          bool
+	color         string
+	colorSet      bool
+	weight        int
+	weightSet     bool
+}
+
+func parseIDNum(id, prefix string) (int64, bool) {
+	if !strings.HasPrefix(id, prefix) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimPrefix(id, prefix), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
 }
 
 // parseTagWeight converts the My Tags weight input to an int; empty or
@@ -181,14 +277,14 @@ func AddUserTagForm(ctx context.Context, client *http.Client, snap *MyTagsSnapsh
 	form.Set("tagcolor_new", tag.Color)
 	form.Set("tagweight_new", strconv.Itoa(tag.Weight))
 
-	doc, err := postFormDoc(ctx, client, myTagsURL(snap.TagsetID), form)
+	data, err := postFormPage(ctx, client, myTagsURL(snap.TagsetID), form)
 	if err != nil {
 		return err
 	}
 	// The response is the updated My Tags page; the new tag must be present
 	// for the add to count as applied.
 	normalized := strings.ToLower(tag.Tag)
-	for _, row := range mustSnapshotTags(doc) {
+	for _, row := range mustSnapshotTags(data) {
 		if strings.ToLower(row.Tag) == normalized {
 			return nil
 		}
@@ -198,8 +294,8 @@ func AddUserTagForm(ctx context.Context, client *http.Client, snap *MyTagsSnapsh
 
 // mustSnapshotTags re-parses tag rows from a response document for add
 // verification; parsing failures surface as "not present".
-func mustSnapshotTags(doc *goquery.Document) []UserTag {
-	snapshot, err := parseMyTags(doc)
+func mustSnapshotTags(data []byte) []UserTag {
+	snapshot, err := parseMyTags(data)
 	if err != nil {
 		return nil
 	}
@@ -288,13 +384,13 @@ func DeleteUserTagsForm(ctx context.Context, client *http.Client, snap *MyTagsSn
 		form.Add("modify_usertags[]", strconv.FormatInt(id, 10))
 	}
 
-	doc, err := postFormDoc(ctx, client, myTagsURL(snap.TagsetID), form)
+	data, err := postFormPage(ctx, client, myTagsURL(snap.TagsetID), form)
 	if err != nil {
 		return err
 	}
 	// Verify each id is gone from the response page.
 	present := make(map[int64]bool, len(ids))
-	for _, row := range mustSnapshotTags(doc) {
+	for _, row := range mustSnapshotTags(data) {
 		present[row.TagID] = true
 	}
 	for _, id := range ids {

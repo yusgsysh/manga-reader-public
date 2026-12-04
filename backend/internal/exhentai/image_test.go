@@ -157,3 +157,16 @@ func TestProxyImageStream_ShortBody(t *testing.T) {
 		t.Errorf("body = %q, want %q", got, want)
 	}
 }
+
+func TestParsePageImageEdgeCases(t *testing.T) {
+	if _, _, ok := parsePageImage([]byte(`<html><body><img id="img"><img id="img" src="late.webp"></body></html>`)); ok {
+		t.Error("a first #img without src should not fall through to a later duplicate id")
+	}
+	img, onclick, ok := parsePageImage([]byte(`<html><body><img id="img" src="a.webp"><a id="loadfail" onclick="return nl('X')">x</a><a id="loadfail" onclick="return nl('Y')">y</a></body></html>`))
+	if !ok || img != "a.webp" || onclick != "return nl('X')" {
+		t.Errorf("parsePageImage = %q %q %v", img, onclick, ok)
+	}
+	if _, _, ok := parsePageImage([]byte(`<html><body>no image</body></html>`)); ok {
+		t.Error("page without #img must fail")
+	}
+}

@@ -74,11 +74,11 @@ func TestFetchDoc_HealsStaleIgneous(t *testing.T) {
 		&http.Cookie{Name: "igneous", Value: "stale"},
 	)
 
-	doc, err := fetchDoc(context.Background(), client, srv.URL)
+	data, err := fetchPage(context.Background(), client, srv.URL)
 	if err != nil {
-		t.Fatalf("fetchDoc: %v", err)
+		t.Fatalf("fetchPage: %v", err)
 	}
-	if got := strings.TrimSpace(doc.Find("#gdt").Text()); got != "gallery" {
+	if got := strings.TrimSpace(string(data)); !strings.Contains(got, "gallery") {
 		t.Errorf("page content = %q, want the retried document", got)
 	}
 	if len(sent) != 2 {
@@ -106,7 +106,7 @@ func TestFetchDoc_SadPandaWithoutIgneousDoesNotRetry(t *testing.T) {
 
 	client := clientWithCookies(t, srv.URL, &http.Cookie{Name: "ipb_member_id", Value: "1"})
 
-	if _, err := fetchDoc(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
+	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
 		t.Fatalf("fetchDoc error = %v, want ErrSadPanda", err)
 	}
 	if requests != 1 {
@@ -132,14 +132,14 @@ func TestFetchDoc_HealGateSuppressesRepeatRetries(t *testing.T) {
 		&http.Cookie{Name: "igneous", Value: "stale"},
 	)
 
-	if _, err := fetchDoc(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
+	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
 		t.Fatalf("first fetchDoc error = %v, want ErrSadPanda", err)
 	}
 	if requests != 2 {
 		t.Fatalf("upstream requests after first fetch = %d, want 2 (heal attempt)", requests)
 	}
 
-	if _, err := fetchDoc(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
+	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
 		t.Fatalf("second fetchDoc error = %v, want ErrSadPanda", err)
 	}
 	if requests != 3 {
@@ -166,7 +166,7 @@ func TestPostFormDoc_HealsStaleIgneous(t *testing.T) {
 		&http.Cookie{Name: "igneous", Value: "stale"},
 	)
 
-	if _, err := postFormDoc(context.Background(), client, srv.URL, url.Values{"torrent_info": {"1"}}); err != nil {
+	if _, err := postFormPage(context.Background(), client, srv.URL, url.Values{"torrent_info": {"1"}}); err != nil {
 		t.Fatalf("postFormDoc: %v", err)
 	}
 }

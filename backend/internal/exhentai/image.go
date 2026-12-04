@@ -10,8 +10,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 
+	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/metrics"
 )
 
@@ -44,20 +45,42 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 		return "", "", fmt.Errorf("upstream page exceeds %d bytes", maxDocBytes)
 	}
 
-	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
-	if err != nil {
-		return "", "", err
-	}
-
-	img, ok := doc.Find("#img").Attr("src")
-	if !ok || img == "" {
+	img, onclick, ok := parsePageImage(body)
+	if !ok {
 		return "", "", fmt.Errorf("could not find image src")
 	}
-
-	onclick, _ := doc.Find("#loadfail").Attr("onclick")
 	fallbackURL = BuildNlFallbackURL(pageURL, onclick)
 
 	return img, fallbackURL, nil
+}
+
+// parsePageImage extracts the full-size image src and the nl fallback onclick
+// from a page document. It reports false when the document has no #img src.
+func parsePageImage(data []byte) (imgURL, onclick string, ok bool) {
+	s := htmlscan.New(data)
+	imgSeen, loadfailSeen := false, false
+	for s.Next() {
+		tok := s.Token()
+		if tok.Type != html.StartTagToken && tok.Type != html.SelfClosingTagToken {
+			continue
+		}
+		switch tok.ID() {
+		case "img":
+			if !imgSeen {
+				imgSeen = true
+				imgURL, _ = tok.Attr("src")
+			}
+		case "loadfail":
+			if !loadfailSeen {
+				loadfailSeen = true
+				onclick, _ = tok.Attr("onclick")
+			}
+		}
+	}
+	if imgURL == "" {
+		return "", "", false
+	}
+	return imgURL, onclick, true
 }
 
 func BuildNlFallbackURL(pageURL, onclick string) string {

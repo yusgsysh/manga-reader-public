@@ -9,8 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 
+	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/metrics"
 	"manga-reader/internal/model"
 )
@@ -41,52 +42,133 @@ func parseLooseInt(raw string) int {
 // ScrapeGalleryTorrents fetches the gallery's torrents page and parses each
 // torrent block. It returns an empty slice when the gallery has no torrents.
 func ScrapeGalleryTorrents(ctx context.Context, client *http.Client, base, id, token string) ([]model.GalleryTorrent, error) {
-	doc, err := httpGetDoc(ctx, client, TorrentsURLAt(base, id, token))
+	data, err := httpGetPage(ctx, client, TorrentsURLAt(base, id, token))
 	if err != nil {
 		return nil, err
 	}
 
+	return parseGalleryTorrents(data), nil
+}
+
+// parseGalleryTorrents extracts each torrent block from the gallery-torrents
+// page in one streaming pass.
+func parseGalleryTorrents(data []byte) []model.GalleryTorrent {
 	torrents := make([]model.GalleryTorrent, 0)
-	doc.Find("#torrentinfo form > div").Each(func(_ int, block *goquery.Selection) {
-		gtidSel := block.Find("input[name=gtid]").First()
-		if gtidSel.Length() == 0 {
-			return
-		}
-		gtid, _ := gtidSel.Attr("value")
-		torrent := model.GalleryTorrent{GTID: strings.TrimSpace(gtid)}
+	s := htmlscan.New(data)
 
-		block.Find("td").Each(func(_ int, td *goquery.Selection) {
-			label := strings.TrimSpace(td.Find("span").First().Text())
-			value := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(td.Text()), label))
-			switch label {
-			case "Posted:":
-				torrent.Posted = value
-			case "Size:":
-				torrent.Size = value
-			case "Seeds:":
-				torrent.Seeds = parseLooseInt(value)
-			case "Peers:":
-				torrent.Peers = parseLooseInt(value)
-			case "Downloads:":
-				torrent.Downloads = parseLooseInt(value)
-			case "Uploader:":
-				torrent.Uploader = value
+	var (
+		block      *model.GalleryTorrent
+		blockDepth int
+		tdDepth    int
+		tdText     strings.Builder
+		spanDepth  int
+		spanSeen   bool
+		spanText   strings.Builder
+		linkDepth  int
+		linkText   strings.Builder
+		linkFound  bool
+	)
+
+	finishBlock := func() {
+		if block != nil && block.GTID != "" {
+			torrents = append(torrents, *block)
+		}
+		block = nil
+		blockDepth = 0
+	}
+
+	for s.Next() {
+		tok := s.Token()
+		switch tok.Type {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			if tok.Tag == "div" && s.InID("torrentinfo") && s.ParentIs("form") {
+				finishBlock()
+				block = &model.GalleryTorrent{}
+				blockDepth = s.Depth()
+				continue
 			}
-		})
+			if block == nil {
+				continue
+			}
+			switch tok.Tag {
+			case "input":
+				if block.GTID == "" && tok.AttrOr("name", "") == "gtid" {
+					block.GTID = strings.TrimSpace(tok.AttrOr("value", ""))
+				}
+			case "td":
+				tdDepth = s.Depth()
+				tdText.Reset()
+				spanDepth = 0
+				spanSeen = false
+				spanText.Reset()
+			case "span":
+				if tdDepth != 0 && !spanSeen {
+					spanSeen = true
+					spanDepth = s.Depth()
+					spanText.Reset()
+				}
+			case "a":
+				if !linkFound {
+					if href, ok := tok.Attr("href"); ok && strings.Contains(href, "/torrent/") {
+						linkFound = true
+						linkDepth = s.Depth()
+						linkText.Reset()
+						block.DownloadURL = strings.TrimSpace(href)
+					}
+				}
+			}
 
-		if link := block.Find("a[href*='/torrent/']").First(); link.Length() > 0 {
-			torrent.Name = strings.TrimSpace(link.Text())
-			if href, ok := link.Attr("href"); ok {
-				torrent.DownloadURL = strings.TrimSpace(href)
+		case html.TextToken:
+			if block == nil {
+				continue
+			}
+			if tdDepth != 0 {
+				tdText.WriteString(tok.Text)
+				if spanDepth != 0 {
+					spanText.WriteString(tok.Text)
+				}
+			}
+			if linkDepth != 0 {
+				linkText.WriteString(tok.Text)
+			}
+
+		case html.EndTagToken:
+			if block == nil {
+				continue
+			}
+			if tok.Tag == "span" && spanDepth != 0 && s.Depth()+1 == spanDepth {
+				spanDepth = 0
+			}
+			if tok.Tag == "td" && tdDepth != 0 && s.Depth()+1 == tdDepth {
+				label := strings.TrimSpace(spanText.String())
+				value := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tdText.String()), label))
+				switch label {
+				case "Posted:":
+					block.Posted = value
+				case "Size:":
+					block.Size = value
+				case "Seeds:":
+					block.Seeds = parseLooseInt(value)
+				case "Peers:":
+					block.Peers = parseLooseInt(value)
+				case "Downloads:":
+					block.Downloads = parseLooseInt(value)
+				case "Uploader:":
+					block.Uploader = value
+				}
+				tdDepth = 0
+			}
+			if tok.Tag == "a" && linkDepth != 0 && s.Depth()+1 == linkDepth {
+				block.Name = strings.TrimSpace(linkText.String())
+				linkDepth = 0
+			}
+			if tok.Tag == "div" && blockDepth != 0 && s.Depth()+1 == blockDepth {
+				finishBlock()
 			}
 		}
-
-		if torrent.GTID != "" {
-			torrents = append(torrents, torrent)
-		}
-	})
-
-	return torrents, nil
+	}
+	finishBlock()
+	return torrents
 }
 
 // ScrapeGalleryTorrentInfo POSTs the "Information" action for one torrent and
@@ -96,51 +178,118 @@ func ScrapeGalleryTorrentInfo(ctx context.Context, client *http.Client, base, id
 	form.Set("gtid", gtid)
 	form.Set("torrent_info", "Information")
 
-	doc, err := httpPostFormDoc(ctx, client, TorrentsURLAt(base, id, token), form)
+	data, err := httpPostFormPage(ctx, client, TorrentsURLAt(base, id, token), form)
 	if err != nil {
 		return TorrentInfoResult{}, err
 	}
 
+	return parseGalleryTorrentInfo(data), nil
+}
+
+// parseGalleryTorrentInfo extracts the Information view from its response
+// document in one streaming pass.
+func parseGalleryTorrentInfo(data []byte) TorrentInfoResult {
 	var result TorrentInfoResult
-	doc.Find("#ett tr").Each(func(_ int, tr *goquery.Selection) {
-		cells := tr.Find("td")
-		for i := 0; i+1 < cells.Length(); i += 2 {
-			label := strings.TrimSpace(cells.Eq(i).Text())
-			value := strings.TrimSpace(cells.Eq(i + 1).Text())
-			switch label {
-			case "Posted":
-				result.Info.Posted = value
-			case "Seeds":
-				result.Info.Seeds = parseLooseInt(value)
-			case "Uploader":
-				result.Info.Uploader = value
-			case "DLers":
-				result.Info.Dlers = parseLooseInt(value)
-			case "Size":
-				result.Info.Size = value
-			case "Completes":
-				result.Info.Completes = parseLooseInt(value)
-			}
-		}
-	})
+	s := htmlscan.New(data)
 
-	result.Info.Comments = strings.TrimSpace(doc.Find("#etd").Text())
+	var (
+		comments     strings.Builder
+		trDepth      int
+		tdDepth      int
+		tdText       strings.Builder
+		cells        []string
+		anchorDepth  int
+		anchorHref   string
+		anchorText   strings.Builder
+		anchorActive bool
+	)
 
-	doc.Find("a").Each(func(_ int, a *goquery.Selection) {
-		href, ok := a.Attr("href")
-		if !ok || !strings.Contains(href, "/torrent/") {
+	finishAnchor := func() {
+		if !anchorActive {
+			anchorActive = false
 			return
 		}
-		switch strings.TrimSpace(a.Text()) {
-		case "Personalized Torrent":
-			result.PersonalizedURL = href
-			result.Info.Personalized = true
-		case "Redistributable Torrent":
-			result.RedistributableURL = href
+		if strings.Contains(anchorHref, "/torrent/") {
+			switch strings.TrimSpace(anchorText.String()) {
+			case "Personalized Torrent":
+				result.PersonalizedURL = anchorHref
+				result.Info.Personalized = true
+			case "Redistributable Torrent":
+				result.RedistributableURL = anchorHref
+			}
 		}
-	})
+		anchorActive = false
+		anchorText.Reset()
+	}
 
-	return result, nil
+	for s.Next() {
+		tok := s.Token()
+		switch tok.Type {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			switch tok.Tag {
+			case "tr":
+				if s.InID("ett") {
+					trDepth = s.Depth()
+					cells = cells[:0]
+				}
+			case "td":
+				if trDepth != 0 {
+					tdDepth = s.Depth()
+					tdText.Reset()
+				}
+			case "a":
+				finishAnchor()
+				anchorActive = true
+				anchorDepth = s.Depth()
+				anchorHref, _ = tok.Attr("href")
+				anchorText.Reset()
+			}
+
+		case html.TextToken:
+			if s.InID("etd") {
+				comments.WriteString(tok.Text)
+			}
+			if tdDepth != 0 {
+				tdText.WriteString(tok.Text)
+			}
+			if anchorActive {
+				anchorText.WriteString(tok.Text)
+			}
+
+		case html.EndTagToken:
+			if tok.Tag == "td" && tdDepth != 0 && s.Depth()+1 == tdDepth {
+				cells = append(cells, tdText.String())
+				tdDepth = 0
+			}
+			if tok.Tag == "a" && anchorActive && s.Depth()+1 == anchorDepth {
+				finishAnchor()
+			}
+			if tok.Tag == "tr" && trDepth != 0 && s.Depth()+1 == trDepth {
+				for i := 0; i+1 < len(cells); i += 2 {
+					label := strings.TrimSpace(cells[i])
+					value := strings.TrimSpace(cells[i+1])
+					switch label {
+					case "Posted":
+						result.Info.Posted = value
+					case "Seeds":
+						result.Info.Seeds = parseLooseInt(value)
+					case "Uploader":
+						result.Info.Uploader = value
+					case "DLers":
+						result.Info.Dlers = parseLooseInt(value)
+					case "Size":
+						result.Info.Size = value
+					case "Completes":
+						result.Info.Completes = parseLooseInt(value)
+					}
+				}
+				trDepth = 0
+			}
+		}
+	}
+	finishAnchor()
+	result.Info.Comments = strings.TrimSpace(comments.String())
+	return result
 }
 
 // FetchTorrent downloads a .torrent file from the upstream, live (no cache).
