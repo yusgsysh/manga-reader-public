@@ -36,13 +36,11 @@ var (
 	fetchCache   = map[string]fetchEntry{}
 )
 
-// fetchCacheMaxEntries bounds the shared document cache. Values are full
-// parsed upstream documents keyed by request URL, and query strings are
-// user-controlled, so without a cap distinct URLs would pin memory forever.
-// Entries expire after fetchCacheTTL (10s), so this only needs to cover a
-// short burst of distinct URLs — a few dozen, not thousands. A parsed DOM
-// tree costs several times its source HTML, which makes an oversized cap a
-// meaningful baseline-memory cost for no benefit.
+// fetchCacheMaxEntries bounds the shared page-body cache. Values are upstream
+// response bodies keyed by request URL, and query strings are user-controlled,
+// so without a cap distinct URLs would pin memory forever. Entries expire
+// after fetchCacheTTL (10s), so this only needs to cover a short burst of
+// distinct URLs — a few dozen, not thousands.
 const fetchCacheMaxEntries = 128
 
 // fetchOnce returns the cached value for key while fresh, otherwise runs fetch

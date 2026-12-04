@@ -1,6 +1,7 @@
 package exhentai
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
 
 	"manga-reader/internal/metrics"
@@ -59,30 +59,30 @@ func httpGet(ctx context.Context, client *http.Client, url string) (*http.Respon
 	return client.Do(req)
 }
 
-// httpGetDoc fetches and parses an upstream document. Identical GETs are
-// coalesced and shared for a short window (see fetchOnce) so different
-// endpoints deriving data from the same page trigger one upstream request.
-func httpGetDoc(ctx context.Context, client *http.Client, target string) (*goquery.Document, error) {
+// httpGetPage fetches an upstream page body. Identical GETs are coalesced and
+// shared for a short window (see fetchOnce) so different endpoints deriving
+// data from the same page trigger one upstream request.
+func httpGetPage(ctx context.Context, client *http.Client, target string) ([]byte, error) {
 	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "GET", target), func(fetchCtx context.Context) (any, error) {
-		return fetchDoc(fetchCtx, client, target)
+		return fetchPage(fetchCtx, client, target)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return value.(*goquery.Document), nil
+	return value.([]byte), nil
 }
 
-// httpGetDocDirect fetches a document without the short-lived dedup window. The
+// httpGetPageDirect fetches a page without the short-lived dedup window. The
 // single-page thumbnail fallback uses it so it never joins a stuck shared page
 // walk; it always issues its own bounded request.
-func httpGetDocDirect(ctx context.Context, client *http.Client, target string) (*goquery.Document, error) {
+func httpGetPageDirect(ctx context.Context, client *http.Client, target string) ([]byte, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, upstreamDocTimeout)
 	defer cancel()
-	return fetchDoc(fetchCtx, client, target)
+	return fetchPage(fetchCtx, client, target)
 }
 
-func fetchDoc(ctx context.Context, client *http.Client, target string) (*goquery.Document, error) {
-	return doDoc(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
+func fetchPage(ctx context.Context, client *http.Client, target string) ([]byte, error) {
+	return doPage(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
 		return httpGet(ctx, client, target)
 	})
 }
@@ -126,7 +126,7 @@ func (g *healGateState) record(ok bool) {
 	g.blockedUntil = time.Now().Add(igneousHealCooldown)
 }
 
-// doDoc runs one document request and retries once without the igneous cookie
+// doPage runs one page request and retries once without the igneous cookie
 // when ExHentai answers with the empty "sad panda" page.
 //
 // A stale igneous cookie is worse than no igneous cookie: ExHentai validates it
@@ -136,16 +136,16 @@ func (g *healGateState) record(ok bool) {
 // leaves the stored per-user value dead. Without the cookie the same credentials
 // authenticate and the response's Set-Cookie installs a fresh igneous in the
 // jar, so the user recovers without re-entering the cookie.
-func doDoc(ctx context.Context, client *http.Client, target string, do func(context.Context) (*http.Response, error)) (*goquery.Document, error) {
-	doc, err := doDocOnce(ctx, target, do)
+func doPage(ctx context.Context, client *http.Client, target string, do func(context.Context) (*http.Response, error)) ([]byte, error) {
+	data, err := doPageOnce(ctx, target, do)
 	gate := healGateFor(client)
 	if !errors.Is(err, ErrSadPanda) || !gate.allow() || !dropIgneous(client, target) {
-		return doc, err
+		return data, err
 	}
 	slog.Warn("exhentai rejected the igneous cookie; retrying without it",
 		"url", target,
 		"hint", "the user should re-save the cookie in settings to stop the extra round trip")
-	healed, healErr := doDocOnce(ctx, target, do)
+	healed, healErr := doPageOnce(ctx, target, do)
 	gate.record(healErr == nil)
 	return healed, healErr
 }
@@ -182,26 +182,26 @@ func dropIgneous(client *http.Client, target string) bool {
 	return true
 }
 
-// doDocOnce issues one request and classifies the response document.
-func doDocOnce(ctx context.Context, target string, do func(context.Context) (*http.Response, error)) (*goquery.Document, error) {
+// doPageOnce issues one request and classifies the response body.
+func doPageOnce(ctx context.Context, target string, do func(context.Context) (*http.Response, error)) ([]byte, error) {
 	resp, err := do(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	doc, err := readDocument(resp.Body)
+	data, err := readPage(resp.Body)
 	if err != nil {
 		return nil, err
 	}
 
 	// Content heuristics run before the status check so the specific auth
 	// failure pages keep their dedicated error types.
-	if sadPandaCheck(doc) {
+	switch classifyPage(data) {
+	case pageSadPanda:
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeSadPanda, resp.StatusCode)
 		return nil, ErrSadPanda
-	}
-	if ipBannedCheck(doc) {
+	case pageIPBanned:
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeIPBanned, resp.StatusCode)
 		return nil, ErrIPBanned
 	}
@@ -209,26 +209,26 @@ func doDocOnce(ctx context.Context, target string, do func(context.Context) (*ht
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeHTTPError, resp.StatusCode)
 		return nil, &httpStatusError{code: resp.StatusCode}
 	}
-	return doc, nil
+	return data, nil
 }
 
-// httpPostFormDoc POSTs an application/x-www-form-urlencoded form and parses the
-// response document, applying the same User-Agent/Referer and auth-failure
-// checks as httpGetDoc. Identical POSTs share one upstream request for a short
+// httpPostFormPage POSTs an application/x-www-form-urlencoded form and returns
+// the response body, applying the same User-Agent/Referer and auth-failure
+// checks as httpGetPage. Identical POSTs share one upstream request for a short
 // window.
-func httpPostFormDoc(ctx context.Context, client *http.Client, target string, form url.Values) (*goquery.Document, error) {
+func httpPostFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
 	key := fetchCacheKey(client, "POST", target+"\n"+form.Encode())
 	value, err := fetchOnce(ctx, client, key, func(fetchCtx context.Context) (any, error) {
-		return postFormDoc(fetchCtx, client, target, form)
+		return postFormPage(fetchCtx, client, target, form)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return value.(*goquery.Document), nil
+	return value.([]byte), nil
 }
 
-func postFormDoc(ctx context.Context, client *http.Client, target string, form url.Values) (*goquery.Document, error) {
-	return doDoc(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
+func postFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
+	return doPage(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, "POST", target, strings.NewReader(form.Encode()))
 		if err != nil {
 			return nil, err
@@ -240,98 +240,95 @@ func postFormDoc(ctx context.Context, client *http.Client, target string, form u
 	})
 }
 
-// readDocument parses an upstream body, enforcing maxDocBytes so a decompression
-// bomb or oversized page cannot be buffered without limit.
-// errDocumentTooLarge stops parsing as soon as the body exceeds maxDocBytes,
-// so an oversized response is never fully buffered.
-var errDocumentTooLarge = errors.New("upstream document exceeds size limit")
-
-type limitedReader struct {
-	r io.Reader
-	n int64
-}
-
-func (l *limitedReader) Read(p []byte) (int, error) {
-	n, err := l.r.Read(p)
-	l.n += int64(n)
-	// The old io.ReadAll path rejected a body whose size reached the cap
-	// exactly, so keep that boundary (max is exclusive).
-	if l.n >= maxDocBytes {
-		return n, errDocumentTooLarge
-	}
-	return n, err
-}
-
-func readDocument(body io.Reader) (*goquery.Document, error) {
-	// Parse straight from the response instead of buffering it: the parser
-	// reads once, so a full io.ReadAll copy is wasted work on every request.
-	doc, err := goquery.NewDocumentFromReader(&limitedReader{r: body})
-	if errors.Is(err, errDocumentTooLarge) {
-		return nil, fmt.Errorf("upstream document exceeds %d bytes", maxDocBytes)
-	}
+// readPage reads an upstream body, enforcing maxDocBytes so a decompression
+// bomb or oversized page cannot be buffered without limit. The cap is
+// exclusive, matching the old streaming document reader.
+func readPage(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, maxDocBytes))
 	if err != nil {
 		return nil, err
 	}
-	return doc, nil
-}
-
-func sadPandaCheck(doc *goquery.Document) bool {
-	root := doc.Get(0)
-	return root == nil || !nodeHasText(root)
-}
-
-func ipBannedCheck(doc *goquery.Document) bool {
-	body := findElement(doc.Get(0), "body")
-	return body != nil && strings.Contains(nodeText(body), "This IP address has been temporarily banned")
-}
-
-// nodeHasText reports whether the subtree contains any non-empty text node.
-// Unlike Selection.Text it does not build the document text just to compare it
-// with "", which is the common case on every fetched page.
-func nodeHasText(n *html.Node) bool {
-	if n.Type == html.TextNode {
-		return n.Data != ""
+	if len(data) >= maxDocBytes {
+		return nil, fmt.Errorf("upstream document exceeds %d bytes", maxDocBytes)
 	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if nodeHasText(c) {
+	return data, nil
+}
+
+type pageClass int
+
+const (
+	pageOK pageClass = iota
+	pageSadPanda
+	pageIPBanned
+)
+
+// classifyPage inspects a body once for the two authentication failure pages.
+// A sad panda page has no text at all (only the image); an IP ban carries the
+// marker in body text. Script and style text is ignored for the marker, just
+// as nodeText skipped it in the old DOM walk.
+func classifyPage(data []byte) pageClass {
+	z := html.NewTokenizer(bytes.NewReader(data))
+	hasText := false
+	inBody := false
+	ipBanned := false
+	rawDepth := 0
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			break
+		}
+		switch tt {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			switch string(name) {
+			case "body":
+				inBody = true
+			case "script", "style":
+				rawDepth++
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			switch string(name) {
+			case "body":
+				inBody = false
+			case "script", "style":
+				if rawDepth > 0 {
+					rawDepth--
+				}
+			}
+		case html.TextToken:
+			text := z.Text()
+			if len(text) > 0 {
+				hasText = true
+			}
+			if inBody && rawDepth == 0 && bytes.Contains(text, ipBannedMarker) {
+				ipBanned = true
+			}
+		}
+	}
+	switch {
+	case !hasText:
+		return pageSadPanda
+	case ipBanned:
+		return pageIPBanned
+	default:
+		return pageOK
+	}
+}
+
+// sadPandaCheck reports whether a body is the empty ExHentai rejection page.
+func sadPandaCheck(data []byte) bool { return classifyPage(data) == pageSadPanda }
+
+// ipBannedCheck reports whether a body carries the temporary IP-ban marker.
+func ipBannedCheck(data []byte) bool {
+	z := html.NewTokenizer(bytes.NewReader(data))
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return false
+		}
+		if tt == html.TextToken && bytes.Contains(z.Text(), ipBannedMarker) {
 			return true
 		}
 	}
-	return false
-}
-
-// findElement returns the first element with the given tag, depth-first.
-func findElement(n *html.Node, tag string) *html.Node {
-	if n.Type == html.ElementNode && n.Data == tag {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findElement(c, tag); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-// nodeText concatenates the subtree's text nodes directly, avoiding goquery's
-// per-selection text collection.
-func nodeText(n *html.Node) string {
-	var b strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		switch n.Type {
-		case html.TextNode:
-			b.WriteString(n.Data)
-			return
-		case html.ElementNode:
-			if n.Data == "script" || n.Data == "style" {
-				return
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(n)
-	return b.String()
 }

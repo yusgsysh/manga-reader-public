@@ -195,11 +195,11 @@ func VerifySession(ctx context.Context, client *http.Client) error {
 	if client == nil {
 		return errors.New("http client is not configured")
 	}
-	doc, err := httpGetDocDirect(ctx, client, ExhentaiURL+"/")
+	data, err := httpGetPageDirect(ctx, client, ExhentaiURL+"/")
 	if err != nil {
 		return err
 	}
-	if sadPandaCheck(doc) || ipBannedCheck(doc) {
+	if sadPandaCheck(data) || ipBannedCheck(data) {
 		return ErrSadPanda
 	}
 	// A page without the login form / account navigation is not proof of a
