@@ -76,3 +76,32 @@ func TestScrapeGalleryDetailsCachesResult(t *testing.T) {
 		t.Fatalf("cached result differs: %+v vs %+v", second, first)
 	}
 }
+
+func TestParseGalleryDetailClassifiesAuthPages(t *testing.T) {
+	cases := []struct {
+		name string
+		html string
+		want galleryDetailClass
+	}{
+		{"sad panda", `<html><head></head><body></body></html>`, detailSadPanda},
+		{"ip banned", `<html><body>This IP address has been temporarily banned</body></html>`, detailIPBanned},
+		{"normal", `<html><body><div id="gn">ok</div></body></html>`, detailOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, got := parseGalleryDetail("https://exhentai.org/g/1/tok/", []byte(tc.html)); got != tc.want {
+				t.Fatalf("class = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseGalleryDetailMissingFieldsDoesNotPanic(t *testing.T) {
+	detail, class := parseGalleryDetail("https://exhentai.org/g/2/tok/", []byte(`<html><body><div id="gn">Only title</div></body></html>`))
+	if class != detailOK || detail.Title != "Only title" || len(detail.Tags) != 0 {
+		t.Fatalf("detail = %+v class=%d", detail, class)
+	}
+	if detail.Parent != 0 || detail.Length != 0 || detail.Favorited != 0 || detail.Rating != 0 {
+		t.Fatalf("zero fields = %+v", detail)
+	}
+}

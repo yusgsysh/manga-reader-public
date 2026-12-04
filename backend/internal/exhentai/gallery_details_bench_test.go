@@ -76,23 +76,13 @@ func BenchmarkScrapeGalleryDetailsWarm(b *testing.B) {
 	}
 }
 
-// BenchmarkScrapeGalleryDetailsParseCached measures the previous warm path:
-// the document is cached, but the selector pass still runs on every request.
-func BenchmarkScrapeGalleryDetailsParseCached(b *testing.B) {
-	page := detailsHTML(200)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, page)
-	}))
-	defer srv.Close()
-	url := srv.URL + "/g/10/tok"
-	if _, err := ScrapeGalleryDetails(context.Background(), srv.Client(), url); err != nil {
-		b.Fatal(err)
-	}
+// BenchmarkParseGalleryDetail measures the tokenizer itself, without HTTP.
+func BenchmarkParseGalleryDetail(b *testing.B) {
+	data := []byte(detailsHTML(200))
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := scrapeGalleryDetails(context.Background(), srv.Client(), url); err != nil {
-			b.Fatal(err)
+		if _, _ = parseGalleryDetail("https://exhentai.org/g/10/tok/", data); false {
+			b.Fatal("unreachable")
 		}
 	}
 }

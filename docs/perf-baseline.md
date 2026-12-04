@@ -10,14 +10,14 @@
 
 ## TL;DR
 
-1. **构建与测试全绿**：`go build`、`go vet`、692 个 Go 测试、203 个前端测试全部通过。
+1. **构建与测试全绿**：`go build`、`go vet`、697 个 Go 测试、203 个前端测试全部通过。
 2. **最大的性能热点是 WebP 编解码**，不是数据库：4MP sprite 解码 ~80 ms，单张 200×200 缩略图裁剪 + 编码 ~3.5 ms，且 78% 的堆分配来自 WebP 运行时的内存增长。
 3. **最大的数据库热点是 `GetMany` 的 SQL 形状**：100 个 ref 的 `OR(AND(...) × 100)` 查询 1.5 ms，其中 22.8% CPU 花在 SQLite 的 SQL 解析器 `_yy_reduce` 上。已改为按 `gallery_id IN (...)` 单列索引查询、在内存中按 token 精确过滤，实测 **1.74×**（100 refs）/ **2.14×**（20 refs），分配减少约 45%。
 4. **「全局 100×」不成立，但单点有真实空间**：并发解码共享实测 ~19×；新增的已解码 sprite 缓存把**顺序** crop-cache miss 的 100 格从 ~8.2 s 降到 ~0.39 s（~21×）；`GetMany` 实测 1.74×。全局优化目标应设为 P95 延迟，而不是倍数口号。
 5. **画廊 pages 冷加载有 3.25× 的并行收益**：50 个缩略图分页、每请求 2 ms 的合成基准从 122.0 ms 降到 37.5 ms，发射顺序不变。
 6. **列表冷加载有 8.1× 的数据库收益**：10,000 行 bookshelf 的 `page=0` handler 基准从 17.24 ms 降到 2.13 ms，办法是补 `(user_id, updated_at)` 复合索引，避免对用户全部行做临时排序；`recently-read` 同步受益。
-7. **画廊详情解析有 1.25× 的收益**：200 个 tag 的详情页解析 584 µs → 467 µs，分配 −37%（5,610 → 3,558 allocs）；剩下约 60% 是 DOM 解析本身。
-8. **画廊详情暖路径有 4.3× 的端到端收益**：新增 10 s 结果缓存后，handler 从 41.3 µs 降到 9.7 µs（解析层 112 µs → 0.31 µs）；冷路径仍是解析上限。
+7. **画廊详情冷解析有 2.05× 的收益**：单遍 tokenizer 把 200 个 tag 的详情页从 584 µs 降到 285 µs，分配 −57%（5,610 → 2,425 allocs）、内存 −66%。
+8. **画廊详情暖路径有 3.7× 的端到端收益**：新增 10 s 结果缓存后，handler 从 41.3 µs 降到 11.1 µs（仅 tokenizer 181 µs → 0.30 µs）。
 
 ## 1. 构建与质量门禁
 
@@ -28,7 +28,7 @@
 | `go build -trimpath ./` | 31.5 s（首次/冷缓存附近） |
 | 二进制大小 | **69.5 MB** |
 | `go vet ./...` | 无告警 |
-| `go test ./... -count=1` | **692 passed / 45 packages**，13.9 s |
+| `go test ./... -count=1` | **697 passed / 45 packages**，13.9 s |
 
 ### 前端
 
@@ -174,33 +174,37 @@ Count + 列表查询 + `GetMany` 元数据），内存 SQLite：
   URL 仍严格按页序发射。
 - `TestStreamGalleryPagesFetchesInParallel`：统计最大并发请求数，断言 ≥ 2，防止退回串行。
 
-### 2.8 画廊详情解析：减少 selector 遍历与整页文本分配（新增）
+### 2.8 画廊详情解析：单遍 tokenizer（新增）
 
-`ScrapeGalleryDetails` 在每次打开画廊时解析完整 HTML。基准使用 200 个 tag 的合成页面
+`ScrapeGalleryDetails` 不再构建 DOM，而是用 `golang.org/x/net/html.Tokenizer`
+逐标签/文本扫描，并用元素栈 + 深度计数器直接填充字段。基准使用 200 个 tag 的合成页面
 （7 行元数据、评分/种子计数、tag 列表），含一次 loopback HTTP 请求：
 
 | 版本 | ns/op | 内存/op | allocs/op |
 |---|---:|---:|---:|
-| 原实现 | 584,191 | 230.1 KB | 5,610 |
-| 优化后 | **467,000** | **151.4 KB** | **3,558** |
+| 原实现（goquery + cascadia） | 584,191 | 230.1 KB | 5,610 |
+| 中间版（减少 selector 遍历） | 467,000 | 151.4 KB | 3,558 |
+| **单遍 tokenizer** | **285,000** | **79.0 KB** | **2,425** |
 
-**1.25×**，分配次数 **−37%**。改动：
+相对原实现 **2.05×**，内存 **−66%**，分配次数 **−57%**；相对中间版再快 **1.64×**。
 
-1. tag 提取不再对每个 tag 创建 goquery selection：直接遍历 cell 的 DOM 节点，
-   一次收集所有 `<a>` 文本。
-2. 7 个元数据单元格由 7 次 `tr:nth-child(n)` 选择改为一次 `td.gdt2` 遍历后按索引取值。
-3. 详情页固定 selector 用 `cascadia.MustCompile` 缓存，避免每次 `Find` 重新编译。
-4. `readDocument` 直接从响应流解析，去掉 `io.ReadAll` 的整页拷贝；超限仍在
-   `maxDocBytes` 边界处中止。
-5. `sadPandaCheck` / `ipBannedCheck` 不再调用 `Selection.Text()` 构建整页文本，
-   改为按文本节点扫描。
+实现要点：
+
+1. 不再调用 `html.Parse` 建节点树，也不编译/匹配 CSS selector。
+2. 元素栈记录 `tag + id`，按作用域捕获 `#gn`、`#gj`、`#gdc > div`、`#gdn > a`、
+   `#gdd ... td.gdt2`、`#rating_*`、`#taglist` 的文本。
+3. 语言单元格同时记录“完整文本”和“去掉 `<span>` 的文本”，从 span 缓冲区取出翻译标记。
+4. tag 列表按 `tr → td[1] → td[2] → a` 的状态机收集 namespace 与 tag 名，不再为每个
+   tag 创建 selection。
+5. 解析过程中同时做内容分类：无正文 → `ErrSadPanda`，正文含 IP 封禁提示 → `ErrIPBanned`；
+   sad panda 的 igneous 重试逻辑保持不变。
+6. 去掉 `io.ReadAll` 整页缓冲，直接从响应流读入上限内的字节后单遍扫描。
 
 回归测试 `TestScrapeGalleryDetailsFields` 覆盖身份、封面、标题、分类、上传者、
-日期、父画廊、语言/翻译、大小/页数/收藏、评分、种子数和 tag 列表。
+日期、父画廊、语言/翻译、大小/页数/收藏、评分、种子数和 tag 列表；
+`TestParseGalleryDetailClassifiesAuthPages`、`TestParseGalleryDetailMissingFieldsDoesNotPanic`
+覆盖认证页分类与缺字段边界。
 基准 `BenchmarkScrapeGalleryDetails` 已纳入 `scripts/bench_guard.sh`（阈值 1.5 ms）。
-
-剩余上限：DOM 解析本身（`html.addElement`/`addText`）仍占约 60%，不重写为流式
-tokenizer 的话，这条路径的理论上限约为 2×。
 
 ### 2.9 画廊详情短 TTL 结果缓存（暖路径，新增）
 
@@ -214,16 +218,17 @@ tokenizer 的话，这条路径的理论上限约为 2×。
 
 | 基准 | 优化前 | 优化后 | 提升 |
 |---|---:|---:|---:|
-| `ScrapeGalleryDetailsParseCached`（DOM 已缓存，仅 selector） | 112 µs, 303 allocs | — | — |
-| `ScrapeGalleryDetailsWarm`（结果缓存命中） | — | **0.31 µs, 2 allocs** | **~360×**（解析层） |
-| `GalleryDetailsEndpoint`（handler + JSON，mock 上游） | 41.3 µs, 175 allocs | **9.7 µs, 68 allocs** | **4.3×**（端到端暖路径） |
+| `ParseGalleryDetail`（仅 tokenizer） | 181 µs, 2,318 allocs | — | — |
+| `ScrapeGalleryDetailsWarm`（结果缓存命中） | — | **0.30 µs, 2 allocs** | **~600×**（解析层） |
+| `GalleryDetailsEndpoint`（handler + JSON，mock 上游） | 41.3 µs, 175 allocs | **11.1 µs, 68 allocs** | **3.7×**（端到端暖路径） |
 
 暖路径的端到端收益受 JSON 编码下限约束（~10 µs）；画廊 tag 越多，selector 节省越大。
 回归测试 `TestScrapeGalleryDetailsCachesResult` 断言同一 URL 两次调用只触发一次上游请求。
 基准 `BenchmarkGalleryDetailsEndpoint` 已纳入 `scripts/bench_guard.sh`（阈值 50 µs）。
 
-代价：详情最多陈旧 10 s；对评分/收藏数这类缓慢变化的字段可接受。冷路径的 1.25×
-优化仍是上限约 2× 的 DOM 解析问题，未改变。
+代价：详情最多陈旧 10 s；对评分/收藏数这类缓慢变化的字段可接受。冷路径已由
+tokenizer 进一步降到 285 µs（相对原实现 2.05×），但 tokenizer 仍需逐 token 扫描，
+不会接近“100×”。
 
 ## 3. Profile 证据
 
@@ -307,8 +312,8 @@ tokenizer 的话，这条路径的理论上限约为 2×。
 | `GetMany` 批量查 | 已完成 1.74× | 实测 1.50 ms → 0.87 ms（100 refs） |
 | Bookshelf 列表冷加载 | 已完成 8.1× | 10k 行 17.24 ms → 2.13 ms |
 | 画廊 pages 冷加载 | 已完成 3.25× | 50 页合成基准 122.0 ms → 37.5 ms |
-| 画廊详情解析 | 已完成 1.25× | 200 tags 584 µs → 467 µs |
-| 画廊详情暖路径 | 已完成 4.3× | handler 41.3 µs → 9.7 µs |
+| 画廊详情冷解析 | 已完成 2.05× | 200 tags 584 µs → 285 µs |
+| 画廊详情暖路径 | 已完成 3.7× | handler 41.3 µs → 11.1 µs |
 | 单行 `Get` | 5–10× | 固定开销为主 |
 | 整个系统 | **不承诺倍数** | 受网络、上游、图片体积支配 |
 

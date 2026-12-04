@@ -9,11 +9,11 @@
 |---|---|---|
 | 静态分析 | `go run honnef.co/go/tools/cmd/staticcheck@latest ./...` | 无输出（通过） |
 | Vet | `go vet ./...` | 无输出（通过） |
-| 数据竞争 | `go test -race ./... -count=1` | **692 passed / 45 packages** |
+| 数据竞争 | `go test -race ./... -count=1` | **697 passed / 45 packages** |
 | 顺序无关 | `go test -shuffle=on -count=2 ./...` | **1354 passed / 45 packages** |
 | 死代码 | `go run golang.org/x/tools/cmd/deadcode@latest ./...` | 仅 5 个符号，全部是测试辅助函数，非产品死代码 |
 | 重复代码 | `dupl -t 60/100`（排除 ent 与测试） | **0 个克隆组** |
-| 全量测试 | `go test ./... -count=1` | **692 passed / 45 packages** |
+| 全量测试 | `go test ./... -count=1` | **697 passed / 45 packages** |
 
 ## 2. 已确认并修复的缺陷
 

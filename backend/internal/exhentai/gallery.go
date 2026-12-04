@@ -12,31 +12,9 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/andybalholm/cascadia"
-	"golang.org/x/net/html"
 
 	"manga-reader/internal/model"
 )
-
-// Compiled once: ScrapeGalleryDetails runs on every gallery open, and goquery
-// recompiles the selector string for every Find call.
-var galleryDetailSel = struct {
-	cover, title, titleJPN, category, uploader cascadia.Selector
-	cells, ratingCount, ratingLabel, torrents  cascadia.Selector
-	tagRows, spans, anchors                    cascadia.Selector
-}{
-	cover:       cascadia.MustCompile("#gd1 > div"),
-	title:       cascadia.MustCompile("#gn"),
-	titleJPN:    cascadia.MustCompile("#gj"),
-	category:    cascadia.MustCompile("#gdc > div"),
-	uploader:    cascadia.MustCompile("#gdn > a:nth-child(1)"),
-	cells:       cascadia.MustCompile("#gdd > table > tbody td.gdt2"),
-	ratingCount: cascadia.MustCompile("#rating_count"),
-	ratingLabel: cascadia.MustCompile("#rating_label"),
-	torrents:    cascadia.MustCompile("a[onclick*='gallerytorrents.php']"),
-	tagRows:     cascadia.MustCompile("#taglist > table > tbody tr"),
-	spans:       cascadia.MustCompile("span"),
-}
 
 var coverUrlReg = regexp.MustCompile(`url\(([^)]+)\)`)
 var numReg = regexp.MustCompile(`Showing 1 - (\d+) of ([\d,]+) images?`)
@@ -59,137 +37,6 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 		return model.GalleryDetail{}, err
 	}
 	return value.(model.GalleryDetail), nil
-}
-
-func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL string) (model.GalleryDetail, error) {
-	doc, err := httpGetDoc(ctx, client, galleryURL)
-	if err != nil {
-		return model.GalleryDetail{}, err
-	}
-
-	var cover string
-	doc.FindMatcher(galleryDetailSel.cover).Each(func(i int, sel *goquery.Selection) {
-		style, exists := sel.Attr("style")
-		if exists {
-			matches := coverUrlReg.FindStringSubmatch(style)
-			if len(matches) > 1 {
-				cover = matches[1]
-			}
-		}
-	})
-
-	title := doc.FindMatcher(galleryDetailSel.title).Text()
-	titleJpn := doc.FindMatcher(galleryDetailSel.titleJPN).Text()
-	cat := doc.FindMatcher(galleryDetailSel.category).Text()
-	uploader := doc.FindMatcher(galleryDetailSel.uploader).Text()
-
-	// One traversal for all metadata cells instead of seven nth-child
-	// selector compiles. The rows are emitted in document order.
-	gddCells := doc.FindMatcher(galleryDetailSel.cells)
-	cell := func(i int) string {
-		if i >= gddCells.Length() {
-			return ""
-		}
-		return gddCells.Eq(i).Text()
-	}
-	posted := cell(0)
-	parent := cell(1)
-	parentId, _ := strconv.Atoi(parent)
-	visible := cell(2)
-	langSel := gddCells.Eq(3).Clone()
-	langSel.FindMatcher(galleryDetailSel.spans).Remove()
-	language := strings.TrimSpace(langSel.Text())
-	translated := gddCells.Eq(3).FindMatcher(galleryDetailSel.spans).Text()
-	fileSize := cell(4)
-	length := strings.TrimSuffix(cell(5), " pages")
-	lengthNum, _ := strconv.Atoi(length)
-	favorited := strings.TrimSuffix(cell(6), " times")
-	favoritedNum, _ := strconv.Atoi(favorited)
-
-	ratingCountStr := doc.FindMatcher(galleryDetailSel.ratingCount).Text()
-	ratingCount, _ := strconv.Atoi(ratingCountStr)
-	ratingStr := doc.FindMatcher(galleryDetailSel.ratingLabel).Text()
-	ratingStr = strings.TrimPrefix(ratingStr, "Average: ")
-	ratingStr = strings.TrimSpace(ratingStr)
-	rating, _ := strconv.ParseFloat(ratingStr, 64)
-
-	torrentCount := 0
-	doc.FindMatcher(galleryDetailSel.torrents).Each(func(_ int, s *goquery.Selection) {
-		if m := torrentCountReg.FindStringSubmatch(s.Text()); len(m) == 2 {
-			torrentCount, _ = strconv.Atoi(m[1])
-		}
-	})
-
-	var tags []model.TagItem
-	taglist := doc.Find("#taglist > table > tbody")
-	taglist.FindMatcher(galleryDetailSel.tagRows).Each(func(_ int, row *goquery.Selection) {
-		tds := row.Children()
-		if tds.Length() < 2 {
-			return
-		}
-		namespace := strings.TrimSuffix(tds.Eq(0).Text(), ":")
-		if namespace == "" {
-			return
-		}
-		// Walk the cell's DOM directly: creating a goquery selection (and then
-		// a text string) per tag dominates profiles of tag-heavy galleries.
-		td := tds.Eq(1).Get(0)
-		var collect func(*html.Node)
-		collect = func(n *html.Node) {
-			if n.Type == html.ElementNode && n.Data == "a" {
-				if tag := nodeText(n); tag != "" {
-					tags = append(tags, model.TagItem{Namespace: namespace, Name: tag})
-				}
-				return
-			}
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				collect(c)
-			}
-		}
-		if td != nil {
-			collect(td)
-		}
-	})
-
-	domain := ""
-	if strings.Contains(galleryURL, "exhentai.org") {
-		domain = "exhentai.org"
-	} else if strings.Contains(galleryURL, "e-hentai.org") {
-		domain = "e-hentai.org"
-	}
-
-	gIdStr := ""
-	gTokenStr := ""
-	d, gId, gToken := ParseGalleryURL(galleryURL)
-	if d != "" {
-		domain = d
-		gIdStr = gId
-		gTokenStr = gToken
-	}
-	gIdNum, _ := strconv.Atoi(gIdStr)
-
-	return model.GalleryDetail{
-		Domain:       domain,
-		GalleryID:    gIdNum,
-		Token:        gTokenStr,
-		Cover:        cover,
-		Title:        title,
-		TitleJpn:     titleJpn,
-		Cat:          cat,
-		Uploader:     uploader,
-		Posted:       posted,
-		Parent:       parentId,
-		Visible:      visible,
-		Language:     language,
-		Translated:   translated,
-		FileSize:     fileSize,
-		Length:       lengthNum,
-		Favorited:    favoritedNum,
-		RatingCount:  ratingCount,
-		Rating:       rating,
-		TorrentCount: torrentCount,
-		Tags:         tags,
-	}, nil
 }
 
 // extractGalleryPages collects gallery page links and their sprite thumbnail
