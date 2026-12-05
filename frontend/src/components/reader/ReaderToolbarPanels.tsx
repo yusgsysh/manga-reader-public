@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { pageThumbnailUrl } from "../../lib/image";
 import { loadThumbnails, THUMBNAIL_CONCURRENCY } from "../../lib/thumbnails";
-import { SimplePagination } from "../common/SimplePagination";
-
-const PAGE_LIST_WINDOW = 40;
 
 /*
  * App-owned reader panels, rendered from the reader top bar.
@@ -195,16 +192,6 @@ export function ReaderPageList({
   onGoToPage,
 }: ReaderPageListProps) {
   const listRef = useRef<HTMLDivElement>(null);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_LIST_WINDOW));
-  const [page, setPage] = useState(() =>
-    Math.min(Math.floor(Math.max(0, currentPage) / PAGE_LIST_WINDOW), totalPages - 1),
-  );
-  const windowPage = Math.min(page, totalPages - 1);
-
-  // Bound the mounted DOM: a large gallery used to create a button, image and
-  // shimmer for every page at once, even though only a small area is visible.
-  const start = windowPage * PAGE_LIST_WINDOW;
-  const end = Math.min(total, start + PAGE_LIST_WINDOW);
 
   // The top-bar page list is a user-opened view of every page, so its
   // index-addressed thumbnails load through their own concurrency-limited queue.
@@ -223,42 +210,23 @@ export function ReaderPageList({
     const target =
       active.offsetTop - container.clientHeight / 2 + active.offsetHeight / 2;
     container.scrollTop = Math.max(0, target);
-  }, [windowPage]);
-
-  const changePage = (next: number) => {
-    setPage(next);
-    if (listRef.current) listRef.current.scrollTop = 0;
-  };
+  }, []);
 
   return (
-    <div className="space-y-2">
-      <div
-        ref={listRef}
-        className="reader-page-list relative grid max-h-[60vh] grid-cols-4 gap-2.5 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-5"
-      >
-        {Array.from({ length: Math.max(0, end - start) }, (_, offset) => {
-          const index = start + offset;
-          return (
-            <PageThumb
-              key={index}
-              id={id}
-              token={token}
-              index={index}
-              active={index === currentPage}
-              onSelect={(pageIndex) => {
-                changePage(Math.floor(pageIndex / PAGE_LIST_WINDOW));
-                onGoToPage(pageIndex);
-              }}
-            />
-          );
-        })}
-      </div>
-      <SimplePagination
-        page={windowPage}
-        hasMore={windowPage < totalPages - 1}
-        totalPages={totalPages}
-        onPageChange={changePage}
-      />
+    <div
+      ref={listRef}
+      className="reader-page-list relative grid max-h-[60vh] grid-cols-4 gap-2.5 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-5"
+    >
+      {Array.from({ length: total }, (_, index) => (
+        <PageThumb
+          key={index}
+          id={id}
+          token={token}
+          index={index}
+          active={index === currentPage}
+          onSelect={onGoToPage}
+        />
+      ))}
     </div>
   );
 }

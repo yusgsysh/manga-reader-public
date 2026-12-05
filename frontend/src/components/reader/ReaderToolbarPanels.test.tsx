@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { fireEvent, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { ReaderPageList } from "./ReaderToolbarPanels";
 
 describe("ReaderPageList", () => {
@@ -15,28 +15,6 @@ describe("ReaderPageList", () => {
       />,
     );
     expect(container.querySelectorAll(".reader-page-list-item")).toHaveLength(3);
-  });
-
-  it("bounds the mounted thumbnails and opens at the current page window", () => {
-    const { container, getByText } = render(
-      <ReaderPageList
-        id={1}
-        token="tok"
-        total={500}
-        currentPage={399}
-        onGoToPage={() => {}}
-      />,
-    );
-    const items = container.querySelectorAll(".reader-page-list-item");
-    expect(items).toHaveLength(40);
-    expect(items[0].getAttribute("aria-label")).toBe("第 361 页");
-    expect(items[39].getAttribute("aria-label")).toBe("第 400 页");
-    expect(container.querySelector('[aria-current="page"]')?.getAttribute("aria-label")).toBe("第 400 页");
-    expect(getByText("10 / 13")).toBeTruthy();
-
-    fireEvent.click(getByText("上一页"));
-    expect(container.querySelector(".reader-page-list-item")?.getAttribute("aria-label")).toBe("第 321 页");
-    expect(getByText("9 / 13")).toBeTruthy();
   });
 
   it("renders the loading shimmer as a block element so it fills the tile", () => {
