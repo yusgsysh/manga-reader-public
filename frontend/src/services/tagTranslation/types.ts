@@ -18,8 +18,22 @@ export interface TagTranslationDatabaseInfo {
   loadedAt: number;
 }
 
+/**
+ * Columnar storage keeps the session-long tag index compact: one object per
+ * tag (44k entries in the bundled database) costs far more than parallel string
+ * arrays. Public lookups still materialize TagTranslationEntry on demand.
+ */
+export interface TranslationRows {
+  namespaces: string[];
+  tags: string[];
+  translations: string[];
+  descriptions: Array<string | undefined>;
+  searchKeys: string[];
+}
+
 export interface TranslationIndex {
-  translationMap: Map<string, TagTranslationEntry>;
+  translationMap: Map<string, number>;
+  rows: TranslationRows;
   namespaceMap: Map<string, string>;
   version?: string;
   sha?: string;

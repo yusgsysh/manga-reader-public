@@ -125,14 +125,8 @@ func TestFetchOnce_DistinctKeysDoNotShare(t *testing.T) {
 // request URL (user-controlled query strings), so an uncapped map would pin
 // memory forever as distinct URLs are fetched.
 func TestFetchCacheIsBounded(t *testing.T) {
-	fetchCacheMu.Lock()
-	fetchCache = make(map[string]fetchEntry)
-	fetchCacheMu.Unlock()
-	t.Cleanup(func() {
-		fetchCacheMu.Lock()
-		fetchCache = make(map[string]fetchEntry)
-		fetchCacheMu.Unlock()
-	})
+	resetFetchCacheForTest()
+	t.Cleanup(resetFetchCacheForTest)
 
 	for i := range fetchCacheMaxEntries + 64 {
 		setFetchEntry(fmt.Sprintf("bounded-test:%d", i), i)
@@ -156,14 +150,10 @@ func TestFetchCacheEntriesGaugeFollowsExpiry(t *testing.T) {
 	fetchCacheTTL = 20 * time.Millisecond
 	t.Cleanup(func() { fetchCacheTTL = prev })
 
-	fetchCacheMu.Lock()
-	fetchCache = make(map[string]fetchEntry)
-	fetchCacheMu.Unlock()
+	resetFetchCacheForTest()
 	metrics.SetFetchCacheEntries(0)
 	t.Cleanup(func() {
-		fetchCacheMu.Lock()
-		fetchCache = make(map[string]fetchEntry)
-		fetchCacheMu.Unlock()
+		resetFetchCacheForTest()
 		metrics.SetFetchCacheEntries(0)
 	})
 
@@ -179,6 +169,89 @@ func TestFetchCacheEntriesGaugeFollowsExpiry(t *testing.T) {
 	if want := "exhentai_fetchcache_entries 0"; !strings.Contains(gatherMetrics(t), want) {
 		t.Fatalf("after expiry: expected %q, got:\n%s", want, gatherMetrics(t))
 	}
+}
+
+func resetFetchCacheForTest() {
+	fetchCacheMu.Lock()
+	fetchCache = make(map[string]fetchEntry)
+	fetchCacheBytes = 0
+	fetchCacheMu.Unlock()
+}
+
+func TestFetchCacheByteBudget(t *testing.T) {
+	prev := fetchCacheMaxBytes
+	fetchCacheMaxBytes = 1024
+	t.Cleanup(func() { fetchCacheMaxBytes = prev })
+	resetFetchCacheForTest()
+	t.Cleanup(resetFetchCacheForTest)
+
+	// One body over the entire budget is returned by the fetch path but not
+	// retained by the shared cache.
+	oversized := make([]byte, 1025)
+	setFetchEntry("oversized", oversized)
+	if _, ok := getFetchEntry("oversized"); ok || fetchCacheBytes != 0 {
+		t.Fatalf("oversized entry retained: bytes=%d", fetchCacheBytes)
+	}
+
+	first := make([]byte, 600)
+	second := make([]byte, 600)
+	setFetchEntry("first", first)
+	setFetchEntry("second", second)
+	fetchCacheMu.Lock()
+	entries := len(fetchCache)
+	bytesHeld := fetchCacheBytes
+	fetchCacheMu.Unlock()
+	if entries != 1 || bytesHeld != 600 {
+		t.Fatalf("budget not enforced: entries=%d bytes=%d, want 1/600", entries, bytesHeld)
+	}
+	if _, ok := getFetchEntry("second"); !ok {
+		t.Fatal("new entry should be retained while the old one is evicted")
+	}
+
+	// Replacing a key must not charge its previous body twice.
+	setFetchEntry("second", []byte("small"))
+	fetchCacheMu.Lock()
+	bytesHeld = fetchCacheBytes
+	fetchCacheMu.Unlock()
+	if bytesHeld != 5 {
+		t.Fatalf("bytes after replacement = %d, want 5", bytesHeld)
+	}
+}
+
+func TestFetchCacheExpiryReleasesBytes(t *testing.T) {
+	prevTTL, prevBytes := fetchCacheTTL, fetchCacheMaxBytes
+	fetchCacheTTL = time.Nanosecond
+	fetchCacheMaxBytes = 1024
+	t.Cleanup(func() { fetchCacheTTL, fetchCacheMaxBytes = prevTTL, prevBytes })
+	resetFetchCacheForTest()
+	t.Cleanup(resetFetchCacheForTest)
+
+	setFetchEntry("expires", make([]byte, 512))
+	time.Sleep(time.Millisecond)
+	if _, ok := getFetchEntry("expires"); ok {
+		t.Fatal("entry should expire")
+	}
+	fetchCacheMu.Lock()
+	bytesHeld := fetchCacheBytes
+	fetchCacheMu.Unlock()
+	if bytesHeld != 0 {
+		t.Fatalf("expired bytes still charged: %d", bytesHeld)
+	}
+}
+
+func BenchmarkFetchCacheRetainedBytes(b *testing.B) {
+	resetFetchCacheForTest()
+	defer resetFetchCacheForTest()
+	body := make([]byte, 4<<20)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		setFetchEntry(fmt.Sprintf("retained:%d", i), body)
+	}
+	fetchCacheMu.Lock()
+	retained := fetchCacheBytes
+	fetchCacheMu.Unlock()
+	b.ReportMetric(float64(retained), "retained-bytes")
 }
 
 func gatherMetrics(t *testing.T) string {

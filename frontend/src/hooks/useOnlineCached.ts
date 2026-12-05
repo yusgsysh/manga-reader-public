@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 type DataSource = "online" | "cache";
 
@@ -73,6 +73,7 @@ export function useOnlineThenCached<T>({
   useCacheAsPlaceholder = false,
 }: UseOnlineThenCachedOptions<T>): UseOnlineThenCachedResult<T> {
   const online = useOnlineStatus();
+  const queryClient = useQueryClient();
 
   const onlineQuery = useQuery({
     queryKey: onlineKey,
@@ -82,18 +83,36 @@ export function useOnlineThenCached<T>({
     retry: onlineRetry,
   });
 
+  const onlineData = onlineQuery.data;
+  const cacheKeyHash = JSON.stringify(cacheKey);
+  // A placeholder is only needed until the authoritative online result exists.
+  // Keeping both queries active would retain two complete page lists for the
+  // full gcTime (five minutes by default) after the reader opens.
   const useCache =
-    enabled && (useCacheAsPlaceholder || !online || onlineQuery.isError);
+    enabled &&
+    ((onlineData === undefined && useCacheAsPlaceholder) || !online || onlineQuery.isError);
   const cacheQuery = useQuery({
     queryKey: cacheKey,
     queryFn: cacheFn,
     enabled: useCache,
     staleTime,
+    gcTime: useCacheAsPlaceholder && onlineData !== undefined ? 0 : undefined,
     retry: 0,
   });
 
-  const onlineData = onlineQuery.data;
+
   const cacheData = cacheQuery.data;
+
+  useEffect(() => {
+    if (!useCacheAsPlaceholder || onlineData === undefined) return;
+    // A disabled observer still keeps its query alive, so gcTime alone cannot
+    // release the placeholder. Remove it explicitly once online is authoritative.
+    queryClient.removeQueries({
+      queryKey: JSON.parse(cacheKeyHash) as readonly unknown[],
+      exact: true,
+    });
+  }, [queryClient, cacheKeyHash, useCacheAsPlaceholder, onlineData]);
+
   // Online stays authoritative; the cache is only a placeholder until it wins
   // (or a fallback when online never produces data).
   const data = onlineData ?? cacheData;
@@ -116,7 +135,7 @@ export function useOnlineThenCached<T>({
       return;
     }
     void onlineQuery.refetch();
-    if (useCacheAsPlaceholder) void cacheQuery.refetch();
+    if (useCacheAsPlaceholder && onlineData === undefined) void cacheQuery.refetch();
   };
 
   // Only surface an error when neither source produced data; a successful

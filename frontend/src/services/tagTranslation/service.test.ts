@@ -87,6 +87,18 @@ describe("tagTranslationService", () => {
     ).toBe(false);
   });
 
+  it("returns complete lookup entries from compact rows", () => {
+    expect(
+      tagTranslationService.lookup({ namespace: "female", name: "yuri" }),
+    ).toEqual({
+      namespace: "female",
+      tag: "yuri",
+      translation: "百合",
+      description: undefined,
+      searchKey: "百合\0yuri",
+    });
+  });
+
   it("translates namespaces from rows data", () => {
     expect(tagTranslationService.translateNamespace("female")).toBe("女性");
     expect(tagTranslationService.translateNamespace("unknown")).toBe(

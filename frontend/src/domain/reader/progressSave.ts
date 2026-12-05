@@ -10,12 +10,6 @@ export function trackProgressSave(save: Promise<unknown>): void {
   save.then(settle, settle);
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 export function whenProgressSavesSettled(): Promise<void> {
   if (pendingSaves.size === 0) return Promise.resolve();
 
@@ -25,5 +19,15 @@ export function whenProgressSavesSettled(): Promise<void> {
     }
   };
 
-  return Promise.race([waitForPending(), delay(MAX_SETTLE_WAIT_MS)]);
+  return new Promise<void>((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, MAX_SETTLE_WAIT_MS);
+    void waitForPending().then(finish);
+  });
 }

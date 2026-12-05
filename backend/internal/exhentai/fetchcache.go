@@ -28,12 +28,14 @@ var fetchGroup singleflight.Group
 
 type fetchEntry struct {
 	value   any
+	weight  int
 	expires time.Time
 }
 
 var (
-	fetchCacheMu sync.Mutex
-	fetchCache   = map[string]fetchEntry{}
+	fetchCacheMu    sync.Mutex
+	fetchCache      = map[string]fetchEntry{}
+	fetchCacheBytes int64
 )
 
 // fetchCacheMaxEntries bounds the shared page-body cache. Values are upstream
@@ -42,6 +44,19 @@ var (
 // after fetchCacheTTL (10s), so this only needs to cover a short burst of
 // distinct URLs — a few dozen, not thousands.
 const fetchCacheMaxEntries = 128
+
+// Entry count alone is not a memory bound: every cached document can be up to
+// 16 MiB, so 128 large pages could pin roughly 2 GiB for only ten seconds.
+// Keep the much smaller shared-body working set within 64 MiB while retaining
+// entry-count and TTL limits. Parsed metadata values have negligible weight.
+var fetchCacheMaxBytes int64 = 64 << 20
+
+func fetchEntryWeight(value any) int {
+	if body, ok := value.([]byte); ok {
+		return len(body)
+	}
+	return 0
+}
 
 // fetchOnce returns the cached value for key while fresh, otherwise runs fetch
 // exactly once (concurrent callers wait on the same call) and caches the result
@@ -93,6 +108,7 @@ func getFetchEntry(key string) (any, bool) {
 	}
 	if time.Now().After(entry.expires) {
 		delete(fetchCache, key)
+		fetchCacheBytes -= int64(entry.weight)
 		// The gauge only observes inserts otherwise, so a cache that stops
 		// receiving writes would keep reporting the last inserted size while
 		// every entry has actually expired.
@@ -103,23 +119,38 @@ func getFetchEntry(key string) (any, bool) {
 }
 
 func setFetchEntry(key string, value any) {
+	weight := fetchEntryWeight(value)
+	// A single oversized response is still returned to its caller, but must not
+	// displace the small documents that benefit most from sharing.
+	if int64(weight) > fetchCacheMaxBytes {
+		return
+	}
+
 	fetchCacheMu.Lock()
 	defer fetchCacheMu.Unlock()
-	if len(fetchCache) >= fetchCacheMaxEntries {
-		// Drop expired entries first; if the cache is still full of fresh
-		// entries, reset it — refetching is cheap (short TTL) compared to
-		// unbounded growth.
-		now := time.Now()
-		for k, e := range fetchCache {
-			if now.After(e.expires) {
-				delete(fetchCache, k)
-			}
-		}
-		if len(fetchCache) >= fetchCacheMaxEntries {
-			fetchCache = make(map[string]fetchEntry)
+	if old, ok := fetchCache[key]; ok {
+		fetchCacheBytes -= int64(old.weight)
+		delete(fetchCache, key)
+	}
+	now := time.Now()
+	for k, e := range fetchCache {
+		if now.After(e.expires) {
+			delete(fetchCache, k)
+			fetchCacheBytes -= int64(e.weight)
 		}
 	}
-	fetchCache[key] = fetchEntry{value: value, expires: time.Now().Add(fetchCacheTTL)}
+	// Evict entries until both limits hold. All entries have the same short TTL,
+	// so refetching an evicted fresh document is cheap; preserving the byte
+	// bound is not. No eviction order is promised.
+	for len(fetchCache) > 0 && (len(fetchCache) >= fetchCacheMaxEntries || fetchCacheBytes+int64(weight) > fetchCacheMaxBytes) {
+		for k, e := range fetchCache {
+			delete(fetchCache, k)
+			fetchCacheBytes -= int64(e.weight)
+			break
+		}
+	}
+	fetchCache[key] = fetchEntry{value: value, weight: weight, expires: now.Add(fetchCacheTTL)}
+	fetchCacheBytes += int64(weight)
 	metrics.SetFetchCacheEntries(len(fetchCache))
 }
 

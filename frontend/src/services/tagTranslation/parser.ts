@@ -1,5 +1,5 @@
 import type { Tag } from "../../types/gallery";
-import type { TagTranslationEntry, TranslationIndex } from "./types";
+import type { TranslationIndex, TranslationRows } from "./types";
 
 interface RawDbEntry {
   name?: string;
@@ -30,8 +30,15 @@ function cleanText(text: string): string {
 
 export function parseDb(data: unknown): TranslationIndex {
   const root = data as RawDbRoot;
-  const translationMap = new Map<string, TagTranslationEntry>();
+  const translationMap = new Map<string, number>();
   const namespaceMap = new Map<string, string>();
+  const rows: TranslationRows = {
+    namespaces: [],
+    tags: [],
+    translations: [],
+    descriptions: [],
+    searchKeys: [],
+  };
 
   for (const ns of root.data ?? []) {
     const namespace = ns.namespace;
@@ -42,13 +49,23 @@ export function parseDb(data: unknown): TranslationIndex {
       if (!translation) continue;
 
       const description = info.intro ? cleanText(info.intro) : undefined;
-      translationMap.set(getTagKey({ namespace, name: tagName }), {
-        namespace,
-        tag: tagName,
-        translation,
-        description,
-        searchKey: `${translation}\0${tagName}`.toLowerCase(),
-      });
+      const key = getTagKey({ namespace, name: tagName });
+      const searchKey = `${translation}\0${tagName}`.toLowerCase();
+      const existing = translationMap.get(key);
+      if (existing !== undefined) {
+        // Match Map semantics for duplicate upstream keys: last value wins,
+        // without retaining an extra row that searches would also return.
+        rows.translations[existing] = translation;
+        rows.descriptions[existing] = description;
+        rows.searchKeys[existing] = searchKey;
+        continue;
+      }
+      translationMap.set(key, rows.tags.length);
+      rows.namespaces.push(namespace);
+      rows.tags.push(tagName);
+      rows.translations.push(translation);
+      rows.descriptions.push(description);
+      rows.searchKeys.push(searchKey);
     }
 
     if (namespace === NAMESPACE_TRANSLATIONS_KEY) {
@@ -61,6 +78,7 @@ export function parseDb(data: unknown): TranslationIndex {
 
   return {
     translationMap,
+    rows,
     namespaceMap,
     version: root.version?.toString(),
     sha: root.head?.sha,

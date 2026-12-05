@@ -5,11 +5,19 @@ import { getTagKey, parseDb } from "./parser";
 import type {
   TagTranslationDatabaseInfo,
   TagTranslationEntry,
+  TranslationRows,
   TranslationStatus,
 } from "./types";
 
 class TagTranslationService {
-  private translationMap = new Map<string, TagTranslationEntry>();
+  private translationMap = new Map<string, number>();
+  private rows: TranslationRows = {
+    namespaces: [],
+    tags: [],
+    translations: [],
+    descriptions: [],
+    searchKeys: [],
+  };
   private namespaceMap = new Map<string, string>();
   private status: TranslationStatus = "idle";
   private updateStatus: TranslationStatus = "idle";
@@ -99,6 +107,7 @@ class TagTranslationService {
 
   private applyIndex(index: ReturnType<typeof parseDb>) {
     this.translationMap = index.translationMap;
+    this.rows = index.rows;
     this.namespaceMap = index.namespaceMap;
     this.info = {
       version: index.version,
@@ -107,12 +116,23 @@ class TagTranslationService {
     };
   }
 
+  private entryAt(index: number): TagTranslationEntry {
+    return {
+      namespace: this.rows.namespaces[index],
+      tag: this.rows.tags[index],
+      translation: this.rows.translations[index],
+      description: this.rows.descriptions[index],
+      searchKey: this.rows.searchKeys[index],
+    };
+  }
+
   lookup(tag: Tag): TagTranslationEntry | undefined {
     const exact = this.translationMap.get(getTagKey(tag));
-    if (exact) return exact;
-    return this.translationMap.get(
+    if (exact !== undefined) return this.entryAt(exact);
+    const folded = this.translationMap.get(
       getTagKey({ namespace: tag.namespace, name: tag.name.toLowerCase() }),
     );
+    return folded === undefined ? undefined : this.entryAt(folded);
   }
 
   translateTag(tag: Tag): string {
@@ -136,9 +156,9 @@ class TagTranslationService {
     if (!query || this.status !== "ready") return [];
     const lowerQuery = query.toLowerCase();
     const results: TagTranslationEntry[] = [];
-    for (const entry of this.translationMap.values()) {
-      if (entry.translation.toLowerCase().includes(lowerQuery)) {
-        results.push(entry);
+    for (let i = 0; i < this.rows.tags.length; i++) {
+      if (this.rows.translations[i].toLowerCase().includes(lowerQuery)) {
+        results.push(this.entryAt(i));
         if (results.length >= limit) break;
       }
     }
@@ -151,12 +171,12 @@ class TagTranslationService {
     // lowercasing translation + tag for all ~44k entries on every keystroke.
     const lowerQuery = query.toLowerCase();
     const results: Array<{ namespace: string; tag: string; translation: string }> = [];
-    for (const entry of this.translationMap.values()) {
-      if (entry.searchKey.includes(lowerQuery)) {
+    for (let i = 0; i < this.rows.tags.length; i++) {
+      if (this.rows.searchKeys[i].includes(lowerQuery)) {
         results.push({
-          namespace: entry.namespace,
-          tag: entry.tag,
-          translation: entry.translation,
+          namespace: this.rows.namespaces[i],
+          tag: this.rows.tags[i],
+          translation: this.rows.translations[i],
         });
         if (results.length >= limit) break;
       }

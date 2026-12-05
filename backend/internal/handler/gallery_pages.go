@@ -235,21 +235,21 @@ func (s *Server) runGalleryPagesScrape(
 		defer cancel()
 
 		u := exhentai.GalleryURLAt(s.upstreamBase(ctx, userID), strconv.FormatInt(galleryID, 10), token)
-		var pageURLs []string
-		var thumbnails []model.GalleryPageThumb
-		total := 0
+		// The stream already retains every URL and thumbnail for replay. Keep
+		// only a counter here instead of duplicating large galleries in two
+		// more growing slices for the completion check.
+		total, count := 0, 0
 		err := exhentai.StreamGalleryPages(ctx, client, u, func(t int, urls []string, thumbs []model.GalleryPageThumb) error {
 			total = t
-			pageURLs = append(pageURLs, urls...)
-			thumbnails = append(thumbnails, thumbs...)
+			count += len(urls)
 			stream.append(t, urls, thumbs)
 			return nil
 		})
-		if err == nil && (total <= 0 || len(pageURLs) != total) {
+		if err == nil && (total <= 0 || count != total) {
 			// StreamGalleryPages only returns nil once the received count equals
 			// the ".gpc" total; re-check at the cache boundary so only a
 			// verified, complete list is ever persisted.
-			err = fmt.Errorf("incomplete page list: got %d pages, want %d", len(pageURLs), total)
+			err = fmt.Errorf("incomplete page list: got %d pages, want %d", count, total)
 		}
 		stream.finish(err)
 	}()

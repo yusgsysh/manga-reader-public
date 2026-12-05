@@ -32,13 +32,31 @@ const fixture = {
 describe("parseDb", () => {
   const index = parseDb(fixture);
 
-  it("builds a translation map with tags stripped from names", () => {
-    const entry = index.translationMap.get("female:yuri");
-    expect(entry?.translation).toBe("百合");
-    expect(entry?.description).toBe("百合题材");
-    expect(index.translationMap.get("artist:Foo Bar")?.translation).toBe(
-      "富棒",
-    );
+  it("stores translations in columnar rows with map indices", () => {
+    const yuri = index.translationMap.get("female:yuri");
+    const artist = index.translationMap.get("artist:Foo Bar");
+    // Namespace translations from the "rows" section occupy the first two rows.
+    expect(yuri).toBe(2);
+    expect(artist).toBe(3);
+    expect(index.rows.translations[yuri!]).toBe("百合");
+    expect(index.rows.descriptions[yuri!]).toBe("百合题材");
+    expect(index.rows.translations[artist!]).toBe("富棒");
+    expect(index.rows.searchKeys[yuri!]).toBe("百合\0yuri");
+    expect(index.rows.tags).toHaveLength(index.translationMap.size);
+    expect(index.rows.namespaces).toHaveLength(index.translationMap.size);
+    expect(index.rows.descriptions).toHaveLength(index.translationMap.size);
+    expect(index.rows.searchKeys).toHaveLength(index.translationMap.size);
+  });
+
+  it("keeps only the last value for duplicate upstream keys", () => {
+    const duplicated = parseDb({
+      data: [
+        { namespace: "artist", data: { same: { name: "first" } } },
+        { namespace: "artist", data: { same: { name: "last" } } },
+      ],
+    });
+    expect(duplicated.translationMap.size).toBe(1);
+    expect(duplicated.rows.translations).toEqual(["last"]);
   });
 
   it("builds the namespace map from rows data", () => {
