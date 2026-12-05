@@ -48,11 +48,15 @@ export function createThumbnailQueue(concurrency = 5): ThumbnailQueue {
   let active = 0;
   let stopped = false;
   const waiting: QueueItem[] = [];
+  // Membership checks must stay O(1): eagerly mounting hundreds of thumbnails
+  // otherwise makes enqueueing quadratic in the size of the gallery.
+  const queued = new Set<HTMLImageElement>();
   const inFlight = new Map<HTMLImageElement, () => void>();
 
   const pump = () => {
     while (!stopped && active < concurrency && waiting.length > 0) {
       const item = waiting.shift()!;
+      queued.delete(item.img);
       active++;
 
       const release = () => {
@@ -73,8 +77,8 @@ export function createThumbnailQueue(concurrency = 5): ThumbnailQueue {
   return {
     enqueue(item) {
       if (stopped) return;
-      if (inFlight.has(item.img)) return;
-      if (waiting.some((queued) => queued.img === item.img)) return;
+      if (inFlight.has(item.img) || queued.has(item.img)) return;
+      queued.add(item.img);
       waiting.push(item);
       pump();
     },
@@ -82,6 +86,7 @@ export function createThumbnailQueue(concurrency = 5): ThumbnailQueue {
       const waitingIndex = waiting.findIndex((item) => item.img === img);
       if (waitingIndex !== -1) {
         waiting.splice(waitingIndex, 1);
+        queued.delete(img);
         return;
       }
       inFlight.get(img)?.();
@@ -89,6 +94,7 @@ export function createThumbnailQueue(concurrency = 5): ThumbnailQueue {
     stop() {
       stopped = true;
       waiting.length = 0;
+      queued.clear();
     },
   };
 }

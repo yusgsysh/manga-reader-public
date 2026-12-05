@@ -1,6 +1,7 @@
 package exhentai
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strconv"
@@ -132,7 +133,7 @@ func scanListPage(data []byte, search bool) listPageScan {
 	var (
 		tables      []tableFrame
 		row         *listRow
-		script      strings.Builder
+		script      bytes.Buffer
 		idoDepth    int
 		idoChild    int
 		secondDiv   int
@@ -572,7 +573,7 @@ func scanListPage(data []byte, search bool) listPageScan {
 		p.nextURL = labelNext
 	}
 
-	p.nav = parseListingNavText(script.String())
+	p.nav = parseListingNavBytes(script.Bytes())
 	p.searchTotal, p.searchTotalOK = parseSearchTotalText(searchText.String())
 	p.noHits = noHitsText.String()
 	return p
@@ -630,16 +631,52 @@ func parseListingNav(data []byte) ListingNav {
 }
 
 func parseListingNavText(text string) ListingNav {
+	return parseListingNavBytes([]byte(text))
+}
+
+// parseListingNavBytes reads the site's seven navigation assignments directly
+// from the script buffer. This avoids copying the whole script to a string and
+// running seven regexp passes just to extract small scalar values.
+func parseListingNavBytes(data []byte) ListingNav {
 	nav := ListingNav{
-		Prev:    cursorFromURL(matchGroup(prevURLReg, text)),
-		Next:    cursorFromURL(matchGroup(nextURLReg, text)),
-		MinDate: matchGroup(minDateReg, text),
-		MaxDate: matchGroup(maxDateReg, text),
+		Prev:    cursorFromURL(string(listingNavString(data, "var prevurl=\""))),
+		Next:    cursorFromURL(string(listingNavString(data, "var nexturl=\""))),
+		MinDate: string(listingNavString(data, "var mindate=\"")),
+		MaxDate: string(listingNavString(data, "var maxdate=\"")),
 	}
-	nav.RangeMin = atoiOrZero(matchGroup(rangeMinReg, text))
-	nav.RangeMax = atoiOrZero(matchGroup(rangeMaxReg, text))
-	nav.RangeSpan = atoiOrZero(matchGroup(rangeSpanReg, text))
+	nav.RangeMin = listingNavInt(data, "var rangemin=")
+	nav.RangeMax = listingNavInt(data, "var rangemax=")
+	nav.RangeSpan = listingNavInt(data, "var rangespan=")
 	return nav
+}
+
+func listingNavValue(data []byte, assignment string) []byte {
+	start := bytes.Index(data, []byte(assignment))
+	if start < 0 {
+		return nil
+	}
+	return data[start+len(assignment):]
+}
+
+func listingNavString(data []byte, assignment string) []byte {
+	value := listingNavValue(data, assignment)
+	if end := bytes.IndexByte(value, '"'); end >= 0 {
+		return value[:end]
+	}
+	return nil
+}
+
+func listingNavInt(data []byte, assignment string) int {
+	value := listingNavValue(data, assignment)
+	end := 0
+	for end < len(value) && value[end] >= '0' && value[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(string(value[:end]))
+	return n
 }
 
 func extractNextURL(data []byte) string {

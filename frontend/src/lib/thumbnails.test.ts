@@ -154,6 +154,39 @@ describe("createThumbnailQueue", () => {
 
     queue.stop();
   });
+
+  it("deduplicates large waiting batches without loading extra images", () => {
+    const queue = createThumbnailQueue(1);
+    const first = fakeImage();
+    const img = fakeImage();
+    queue.enqueue({ img: first, url: "first" });
+
+    for (let i = 0; i < 1000; i++) {
+      queue.enqueue({ img, url: "thumb" });
+    }
+    first.fire("load");
+    expect(img.src).toBe("thumb");
+
+    // Completion removes membership so a later run can adopt the same node.
+    img.fire("load");
+    queue.enqueue({ img, url: "replacement" });
+    expect(img.src).toBe("replacement");
+    queue.stop();
+  });
+
+  it("allows a cancelled waiting image to be enqueued again", () => {
+    const queue = createThumbnailQueue(1);
+    const first = fakeImage();
+    const img = fakeImage();
+    queue.enqueue({ img: first, url: "first" });
+    queue.enqueue({ img, url: "cancelled" });
+    queue.cancel(img);
+    queue.enqueue({ img, url: "retry" });
+
+    first.fire("load");
+    expect(img.src).toBe("retry");
+    queue.stop();
+  });
 });
 
 describe("loadThumbnails", () => {

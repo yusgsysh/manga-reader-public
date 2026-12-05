@@ -6,25 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"sync"
 	"time"
 
 	"manga-reader/internal/model"
 	"manga-reader/internal/ttl"
-)
-
-// Listing navigation ("Jump/Seek") state is emitted by the site as plain JS
-// variables. The cursor ids are embedded in the prevurl/nexturl values.
-var (
-	prevURLReg   = regexp.MustCompile(`var prevurl="([^"]*)"`)
-	nextURLReg   = regexp.MustCompile(`var nexturl="([^"]*)"`)
-	minDateReg   = regexp.MustCompile(`var mindate="([^"]*)"`)
-	maxDateReg   = regexp.MustCompile(`var maxdate="([^"]*)"`)
-	rangeMinReg  = regexp.MustCompile(`var rangemin=(\d+)`)
-	rangeMaxReg  = regexp.MustCompile(`var rangemax=(\d+)`)
-	rangeSpanReg = regexp.MustCompile(`var rangespan=(\d+)`)
 )
 
 // ListingNavOptions carries the upstream "Jump/Seek" query parameters. Seek is a
@@ -59,19 +46,6 @@ type ListingNav struct {
 	RangeMin  int    `json:"range_min"`
 	RangeMax  int    `json:"range_max"`
 	RangeSpan int    `json:"range_span"`
-}
-
-func matchGroup(re *regexp.Regexp, s string) string {
-	m := re.FindStringSubmatch(s)
-	if len(m) < 2 {
-		return ""
-	}
-	return m[1]
-}
-
-func atoiOrZero(s string) int {
-	n, _ := strconv.Atoi(s)
-	return n
 }
 
 // cursorFromURL extracts the gid cursor from a prevurl/nexturl value.

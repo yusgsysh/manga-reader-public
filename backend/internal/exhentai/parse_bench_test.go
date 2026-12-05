@@ -1,6 +1,7 @@
 package exhentai
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -93,6 +94,21 @@ func BenchmarkParseSearch(b *testing.B) {
 			b.Fatalf("results=%d ok=%v", len(results), ok)
 		}
 		_ = p.nav
+	}
+}
+
+func BenchmarkParseListingNav(b *testing.B) {
+	page := benchListingCompactHTML(25)
+	start := bytes.Index(page, []byte(`<script>`))
+	end := bytes.Index(page, []byte(`</script>`)) + len(`</script>`)
+	data := page[start:end]
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		nav := parseListingNavBytes(data)
+		if nav.Prev != "1" || nav.Next != "2" || nav.RangeMin != 74 || nav.RangeSpan != 2 {
+			b.Fatalf("unexpected nav: %+v", nav)
+		}
 	}
 }
 

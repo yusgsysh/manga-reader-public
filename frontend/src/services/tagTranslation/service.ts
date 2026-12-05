@@ -49,14 +49,17 @@ class TagTranslationService {
     if (this.loadPromise) return this.loadPromise;
     this.status = "loading";
     this.notify();
-    this.loadPromise = this.doLoad().catch((error: unknown) => {
+    const pending = this.doLoad().catch((error: unknown) => {
+      // Allow a later explicit load() to retry after a network/idle failure.
+      if (this.loadPromise === pending) this.loadPromise = null;
       this.status = "error";
       this.errorMessage =
         error instanceof Error ? error.message : String(error);
       this.notify();
       console.error("Failed to load EhTagTranslation database", error);
     });
-    return this.loadPromise;
+    this.loadPromise = pending;
+    return pending;
   }
 
   private async doLoad(): Promise<void> {

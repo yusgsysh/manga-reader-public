@@ -159,6 +159,24 @@ var rangespan=2;
 	}
 }
 
+func TestParseListingNavBytesMalformed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		want ListingNav
+	}{
+		{"missing separators", `var rangemin=12x;var rangemax=-3;var rangespan=;`, ListingNav{RangeMin: 12}},
+		{"unterminated string", `var mindate="2026-01-01`, ListingNav{}},
+		{"relative cursors", `var prevurl="?prev=9";var nexturl="?next=8"`, ListingNav{Prev: "9", Next: "8"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseListingNavBytes([]byte(tc.text)); got != tc.want {
+				t.Errorf("nav = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestParseListingNav_Empty(t *testing.T) {
 	if nav := parseListingNav([]byte(listingHTML(""))); nav != (ListingNav{}) {
 		t.Errorf("parseListingNav() = %+v, want zero value", nav)
