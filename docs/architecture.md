@@ -8,8 +8,8 @@ This is a deliberate decision, not an unfinished split.
 
 - One process keeps the transaction boundary, deployment unit and debug path
   short, which matches the self-hosted single-team target.
-- Image decoding is CPU-heavy and runs in-process, bounded by `internal/membudget`
-  and shared-decoded-sprite caching. Split it into workers only if P95 demands it.
+- Image decoding is CPU-heavy and runs in-process; decoded sprites are shared
+  through a small in-memory LRU. Split it into workers only if P95 demands it.
 - SQLite is single-writer and cannot back multiple instances. Multi-instance
   deployments must use PostgreSQL. New queries must work on both dialects.
 

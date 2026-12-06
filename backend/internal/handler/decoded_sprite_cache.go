@@ -4,8 +4,6 @@ import (
 	"container/list"
 	"sync"
 	"time"
-
-	"manga-reader/internal/membudget"
 )
 
 // Decoded-sprite cache.
@@ -17,11 +15,9 @@ import (
 // same 4 MP sheet again. This small LRU keeps the decoded bitmap between
 // flights so those later cells only pay for the crop.
 //
-// Each cached bitmap keeps its membudget lease reserved, so the cache can never
-// hide more memory than the image budget already accounts for. The cache is
-// additionally capped to a fraction of the budget (and to an absolute ceiling)
-// to leave room for live decodes, and entries expire so a changed sprite sheet
-// is picked up without a process restart.
+// Each cached bitmap counts toward a fixed weight ceiling, keeping the cache
+// small enough to leave room for live decodes, and entries expire so a changed
+// sprite sheet is picked up without a process restart.
 const (
 	decodedSpriteCacheTTL        = 30 * time.Second
 	decodedSpriteCacheMaxEntries = 4
@@ -71,29 +67,12 @@ func (c *decodedSpriteCache) initLocked() {
 		c.maxEntries = decodedSpriteCacheMaxEntries
 	}
 	if c.maxWeight <= 0 {
-		c.maxWeight = decodedSpriteCacheWeightLimit()
+		c.maxWeight = decodedSpriteCacheMaxWeight
 	}
 }
 
-// decodedSpriteCacheWeightLimit picks the cache ceiling: 32 MiB, or a quarter
-// of the memory budget when one is configured, whichever is smaller. Keeping
-// the cache below the budget leaves room for in-flight decodes and downloads.
-func decodedSpriteCacheWeightLimit() int64 {
-	limit := int64(decodedSpriteCacheMaxWeight)
-	if budget := membudget.Limit(); budget > 0 {
-		if quarter := budget / 4; quarter < limit {
-			limit = quarter
-		}
-	}
-	if limit < 1 {
-		return 1
-	}
-	return limit
-}
-
-// get returns a retained sprite for key and moves it to the front of the LRU.
-// The caller must Release the lease when the crop is done. Expired entries are
-// removed and reported as misses.
+// get returns a cached sprite for key and moves it to the front of the LRU.
+// Expired entries are removed and reported as misses.
 func (c *decodedSpriteCache) get(key string) (*decodedSprite, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,13 +86,11 @@ func (c *decodedSpriteCache) get(key string) (*decodedSprite, bool) {
 		return nil, false
 	}
 	c.lru.MoveToFront(el)
-	entry.sprite.lease.Retain()
 	return entry.sprite, true
 }
 
 // put inserts sprite unless the key is already present or the bitmap alone
-// exceeds the cache ceiling. The cache takes its own lease reference; the
-// caller keeps its existing reference for the in-flight crop.
+// exceeds the cache ceiling.
 func (c *decodedSpriteCache) put(key string, sprite *decodedSprite) {
 	if sprite == nil {
 		return
@@ -149,7 +126,6 @@ func (c *decodedSpriteCache) put(key string, sprite *decodedSprite) {
 		return
 	}
 
-	sprite.lease.Retain()
 	c.items[key] = c.lru.PushFront(&decodedSpriteCacheEntry{
 		key:       key,
 		sprite:    sprite,
@@ -158,13 +134,12 @@ func (c *decodedSpriteCache) put(key string, sprite *decodedSprite) {
 	c.weight += sprite.weight
 }
 
-// removeLocked drops one entry and releases the cache's lease reference.
+// removeLocked drops one entry.
 func (c *decodedSpriteCache) removeLocked(el *list.Element) {
 	entry := el.Value.(*decodedSpriteCacheEntry)
 	c.lru.Remove(el)
 	delete(c.items, entry.key)
 	c.weight -= entry.sprite.weight
-	entry.sprite.lease.Release()
 }
 
 // len reports the number of live entries (diagnostics and tests).

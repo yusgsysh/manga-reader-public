@@ -13,7 +13,6 @@ import (
 	"manga-reader/internal/ident"
 	"manga-reader/internal/imagecache"
 	"manga-reader/internal/imageproc"
-	"manga-reader/internal/membudget"
 	"manga-reader/internal/metrics"
 	"manga-reader/internal/model"
 	"net/http"
@@ -212,40 +211,33 @@ func (s *Server) resolveGalleryPageThumbFromStream(
 }
 
 // decodedSprite is a decoded sprite shared across the crop flights of the
-// different cells of one sprite sheet. Its lease covers the sprite bytes plus
-// the decoded bitmap and is reference-counted, so a cold grid load charges the
-// one bitmap (and the one sheet) once no matter how many cells are cropped at
-// once.
+// different cells of one sprite sheet, so a cold grid load decodes the one
+// bitmap once no matter how many cells are cropped at once.
 type decodedSprite struct {
 	img    image.Image
-	lease  *membudget.Lease
 	weight int64
 }
 
 // spriteDecodeGroup shares one decode of a sprite across the concurrent crop
 // flights of *different* cells of that sprite: a cold grid load would otherwise
 // decode the same sheet once per cell, and a decoded sheet costs width*height*4
-// bytes. The value escapes the flight, so every crop flight keeps the shared
-// reservation alive until it finishes cropping.
+// bytes. The value escapes the flight, so every crop flight keeps using the
+// shared bitmap until it finishes cropping.
 var spriteDecodeGroup singleflight.Group
 
-// cropSprite crops one cell of sprite. It reserves budget for the sprite bytes
-// plus the decoded bitmap for the duration of the crop, and shares the decode —
-// and its reservation — with concurrent crops of other cells of the same sprite.
-func (s *Server) cropSprite(ctx context.Context, spriteURL string, sprite []byte, rect image.Rectangle) ([]byte, error) {
+// cropSprite crops one cell of sprite and shares the decode with concurrent
+// crops of other cells of the same sprite.
+func (s *Server) cropSprite(spriteURL string, sprite []byte, rect image.Rectangle) ([]byte, error) {
 	// A sequential burst (or a later scroll) can miss the crop cache after the
 	// previous decode flight has finished; reuse its bitmap instead of paying
 	// another full decode.
 	if shared, ok := s.spriteCache.get(spriteURL); ok {
 		metrics.ObserveImageCache("sprite_decode", "hit")
-		defer shared.lease.Release()
 		return imageproc.CropDecoded(shared.img, rect)
 	}
 	metrics.ObserveImageCache("sprite_decode", "miss")
 
-	var leader bool
 	v, sfErr, _ := spriteDecodeGroup.Do("decode:"+spriteURL, func() (any, error) {
-		leader = true
 		if shared, ok := s.spriteCache.get(spriteURL); ok {
 			return shared, nil
 		}
@@ -254,26 +246,17 @@ func (s *Server) cropSprite(ctx context.Context, spriteURL string, sprite []byte
 			return nil, err
 		}
 		weight := int64(len(sprite)) + int64(cfg.Width)*int64(cfg.Height)*4
-		lease, err := membudget.Acquire(ctx, weight)
-		if err != nil {
-			return nil, err
-		}
 		img, err := imageproc.DecodeSprite(sprite)
 		if err != nil {
-			lease.Release()
 			return nil, err
 		}
-		return &decodedSprite{img: img, lease: lease, weight: weight}, nil
+		return &decodedSprite{img: img, weight: weight}, nil
 	})
 	if sfErr != nil {
 		return nil, sfErr
 	}
 	shared := v.(*decodedSprite)
-	if !leader {
-		shared.lease.Retain()
-	}
 	s.spriteCache.put(spriteURL, shared)
-	defer shared.lease.Release()
 	return imageproc.CropDecoded(shared.img, rect)
 }
 
@@ -290,7 +273,7 @@ func (s *Server) cropLive(ctx context.Context, userID ident.UUID, client *http.C
 		if err != nil {
 			return nil, err
 		}
-		return s.cropSprite(fetchCtx, spriteURL, sprite, rect)
+		return s.cropSprite(spriteURL, sprite, rect)
 	})
 	if sfErr != nil {
 		return nil, sfErr
@@ -329,7 +312,7 @@ func (s *Server) loadOrCropThumbnail(ctx context.Context, userID ident.UUID, cli
 			return nil, err
 		}
 
-		crop, err := s.cropSprite(fetchCtx, spriteURL, sprite, rect)
+		crop, err := s.cropSprite(spriteURL, sprite, rect)
 		if err != nil {
 			return nil, err
 		}

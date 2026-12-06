@@ -1,12 +1,9 @@
 package handler
 
 import (
-	"context"
 	"image"
 	"testing"
 	"time"
-
-	"manga-reader/internal/membudget"
 )
 
 func testDecodedSprite(weight int64) *decodedSprite {
@@ -14,7 +11,7 @@ func testDecodedSprite(weight int64) *decodedSprite {
 	for i := 3; i < len(img.Pix); i += 4 {
 		img.Pix[i] = 0xff
 	}
-	return &decodedSprite{img: img, lease: &membudget.Lease{}, weight: weight}
+	return &decodedSprite{img: img, weight: weight}
 }
 
 func TestDecodedSpriteCacheHitAndLRU(t *testing.T) {
@@ -33,7 +30,6 @@ func TestDecodedSpriteCacheHitAndLRU(t *testing.T) {
 	if !ok || got != a {
 		t.Fatalf("get(a) = %v, %v; want a", got, ok)
 	}
-	got.lease.Release()
 
 	// "a" was just used, so inserting "c" evicts the least recently used "b".
 	c.put("c", d)
@@ -107,9 +103,9 @@ func TestCropSpriteUsesCachedBitmap(t *testing.T) {
 	for i := 3; i < len(img.Pix); i += 4 {
 		img.Pix[i] = 0xff
 	}
-	s.spriteCache.put(url, &decodedSprite{img: img, lease: &membudget.Lease{}, weight: 8 * 8 * 4})
+	s.spriteCache.put(url, &decodedSprite{img: img, weight: 8 * 8 * 4})
 
-	crop, err := s.cropSprite(context.Background(), url, []byte("not a webp"), image.Rect(0, 0, 8, 8))
+	crop, err := s.cropSprite(url, []byte("not a webp"), image.Rect(0, 0, 8, 8))
 	if err != nil {
 		t.Fatalf("crop from cache: %v", err)
 	}
@@ -118,7 +114,7 @@ func TestCropSpriteUsesCachedBitmap(t *testing.T) {
 	}
 
 	// A different URL is a miss and must try (and fail) to decode the bad bytes.
-	if _, err := s.cropSprite(context.Background(), url+"?other", []byte("not a webp"), image.Rect(0, 0, 8, 8)); err == nil {
+	if _, err := s.cropSprite(url+"?other", []byte("not a webp"), image.Rect(0, 0, 8, 8)); err == nil {
 		t.Fatal("expected decode error for uncached invalid sprite")
 	}
 }
@@ -130,12 +126,12 @@ func BenchmarkCropSpriteCached(b *testing.B) {
 	for i := 3; i < len(img.Pix); i += 4 {
 		img.Pix[i] = 0xff
 	}
-	s.spriteCache.put(url, &decodedSprite{img: img, lease: &membudget.Lease{}, weight: 200 * 200 * 4})
+	s.spriteCache.put(url, &decodedSprite{img: img, weight: 200 * 200 * 4})
 	rect := image.Rect(0, 0, 200, 200)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.cropSprite(context.Background(), url, nil, rect); err != nil {
+		if _, err := s.cropSprite(url, nil, rect); err != nil {
 			b.Fatal(err)
 		}
 	}

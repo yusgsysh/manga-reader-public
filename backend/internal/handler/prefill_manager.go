@@ -327,12 +327,6 @@ func (m *prefillManager) processPages(s *Server, ctx context.Context, run *prefi
 		pageCtx, pageCancel := context.WithTimeout(ctx, prefillPageTimeout)
 		res, err := s.loadOrFetchImage(pageCtx, userID, key, pageURL)
 		pageCancel()
-		if err == nil {
-			// Only the cache outcome is inspected below — the bytes are
-			// never used — so return the budget reservation before taking
-			// the job lock (a blocking resize must not run under it).
-			res.release()
-		}
 		m.mu.Lock()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -456,7 +450,6 @@ func (s *Server) fetchPage(ctx context.Context, userID ident.UUID, pageURL strin
 			return nil, "", ferr
 		}
 		data, contentType = res.data, res.contentType
-		res.release()
 		return data, contentType, nil
 	}
 	client, cerr := s.upstreamClient(ctx, userID)

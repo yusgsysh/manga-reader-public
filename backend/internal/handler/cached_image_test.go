@@ -17,7 +17,6 @@ import (
 
 	"manga-reader/internal/exhentai"
 	"manga-reader/internal/imagecache"
-	"manga-reader/internal/membudget"
 )
 
 // ==================== URL Validation Tests ====================
@@ -286,18 +285,9 @@ func TestCachedImage_MissFallsBackToBufferedFetch(t *testing.T) {
 	}
 }
 
-// A burst of concurrent cold requests for the same image must be charged for
-// the payload once, not once per request: the leader reserves the buffer and
-// the waiters share that reservation. Before the fix every request acquired the
-// estimate *before* joining the singleflight and released its own reservation,
-// so N requests reserved N copies of a buffer only one of them ever held.
-func TestCachedImage_ConcurrentMissSharesOneReservation(t *testing.T) {
-	// The budget is unbounded by default, so pin a ceiling for the accounting
-	// this test asserts on.
-	prevLimit := membudget.Limit()
-	membudget.SetLimit(4 * membudget.DefaultWeight)
-	t.Cleanup(func() { membudget.SetLimit(prevLimit) })
-
+// A burst of concurrent cold requests for the same image must collapse into a
+// single upstream fetch, not one fetch per request.
+func TestCachedImage_ConcurrentMissCoalesces(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var enterOnce sync.Once
@@ -346,10 +336,6 @@ func TestCachedImage_ConcurrentMissSharesOneReservation(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 
-	if got := membudget.Reserved(); got > 2*membudget.DefaultWeight {
-		t.Errorf("reserved with %d requests sharing one payload = %d bytes, want <= %d (one reservation, not %d)",
-			n, got, 2*membudget.DefaultWeight, n)
-	}
 	close(release)
 	wg.Wait()
 	close(codes)
@@ -361,9 +347,6 @@ func TestCachedImage_ConcurrentMissSharesOneReservation(t *testing.T) {
 	}
 	if got := upstream.Load(); got != 1 {
 		t.Errorf("upstream image fetches = %d, want 1", got)
-	}
-	if got := membudget.Reserved(); got != 0 {
-		t.Errorf("reserved after requests completed = %d, want 0", got)
 	}
 }
 
