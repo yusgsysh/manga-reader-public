@@ -2,6 +2,11 @@
 
 Base URL: `http://localhost:8080`
 
+> This file is the HTTP contract, read on demand. Every route registered by
+> `internal/handler`, `internal/auth`, `internal/sync` and `main.go` must appear
+> here; `TestEveryRegisteredRouteIsDocumented` enforces that. Payload details
+> remain hand-written; add a test when behaviour is mechanical.
+
 ## 分页与列表加载
 
 所有列表端点（Search / Homepage / Watched / Popular / Bookshelf / Recently Read）均以 `page`（从 `0` 开始）分页，客户端可独立请求任意页。上游每页 25 条；响应中的 `page_size` 是**实际返回条数**（末页可能少于 25）。

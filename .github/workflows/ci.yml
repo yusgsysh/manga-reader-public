@@ -57,6 +57,12 @@ jobs:
             exit 1
           fi
 
+      - name: Generated Ent code is current
+        run: |
+          set -euo pipefail
+          go generate ./internal/ent/...
+          git diff --exit-code
+
       - name: Vet
         run: go vet ./...
 

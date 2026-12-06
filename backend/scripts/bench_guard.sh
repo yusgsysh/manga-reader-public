@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Catastrophic-regression guard for the hot paths measured in
-# docs/perf-baseline.md. Thresholds are intentionally loose (3x-5x the local
-# baseline): CI runners vary, and the goal is to catch an order-of-magnitude
-# regression, not to police benchmark noise.
+# Catastrophic-regression guard for the image, gallery-cache, list and parser
+# hot paths. Thresholds are intentionally loose (3x-5x the local baseline):
+# CI runners vary, and the goal is to catch an order-of-magnitude regression,
+# not to police benchmark noise.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
