@@ -35,3 +35,4 @@ build/android/overlay.json
 # only the placeholder is tracked so `go build` works from a fresh clone)
 backend/internal/web/dist/*
 !backend/internal/web/dist/.gitkeep
+.alma-snapshots
