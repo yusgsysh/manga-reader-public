@@ -366,7 +366,7 @@ func (s *Server) loadOrFetchSprite(ctx context.Context, userID ident.UUID, clien
 			if putErr := s.Cache.PutWithMeta(fetchCtx, key, data, contentType, map[string]string{
 				"source-url": spriteURL,
 			}, cacheControlHeader); putErr != nil {
-				slog.Error("sprite store failed", "key", key[:16], "error", putErr)
+				slog.Error("sprite store failed", "key", logKeyPrefix(key), "error", putErr)
 			}
 		}
 		return data, nil

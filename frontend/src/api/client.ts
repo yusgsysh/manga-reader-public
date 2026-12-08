@@ -111,6 +111,12 @@ async function request<T>(
   init?: RequestInit,
 ): Promise<T> {
   const res = await fetchChecked(path, init);
+  // No-content responses carry no JSON body. Parsing one would throw a syntax
+  // error and turn a successful DELETE into a rejected promise, so report the
+  // absent body as undefined instead.
+  if (res.status === 204 || res.status === 205 || res.headers.get("Content-Length") === "0") {
+    return undefined as T;
+  }
   return res.json() as Promise<T>;
 }
 

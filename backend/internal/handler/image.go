@@ -41,6 +41,17 @@ type imageResult struct {
 	stored      bool
 }
 
+// logKeyPrefix renders an object-store key for logs. Cache keys are prefixes
+// plus a hex digest, but slicing blindly at a fixed width would panic if the
+// key layout ever changed (or a caller passed a short key), so clip instead.
+func logKeyPrefix(key string) string {
+	const max = 16
+	if len(key) <= max {
+		return key
+	}
+	return key[:max]
+}
+
 var cachedImageGroup singleflight.Group
 
 func ThumbnailCacheKey(rawURL string) string {
@@ -95,7 +106,7 @@ func (s *Server) writeCachedStream(c *gin.Context, key string, metricKind string
 	if _, err := io.Copy(c.Writer, io.LimitReader(rc, size)); err != nil {
 		// Status and headers are already on the wire: log and cut the
 		// response short rather than attempting an error body.
-		slog.Error("cached stream copy failed", "key", key[:16], "error", err)
+		slog.Error("cached stream copy failed", "key", logKeyPrefix(key), "error", err)
 	}
 	return true
 }
@@ -164,7 +175,7 @@ func (s *Server) handleCachedThumbnail(c *gin.Context) {
 			httpx.JSON(c, http.StatusNotFound, gin.H{"error": "thumbnail not found"})
 			return
 		}
-		slog.Error("cached-thumbnail error", "key", key[:16], "error", err)
+		slog.Error("cached-thumbnail error", "key", logKeyPrefix(key), "error", err)
 		httpx.JSON(c, http.StatusBadGateway, gin.H{"error": fmt.Sprintf("download thumbnail failed: %v", err)})
 		return
 	}
@@ -208,7 +219,7 @@ func (s *Server) handleCachedImage(c *gin.Context) {
 			httpx.JSON(c, http.StatusNotFound, gin.H{"error": "image not found"})
 			return
 		}
-		slog.Error("cached-image error", "key", key[:16], "error", err)
+		slog.Error("cached-image error", "key", logKeyPrefix(key), "error", err)
 		httpx.JSON(c, http.StatusBadGateway, gin.H{"error": fmt.Sprintf("download image failed: %v", err)})
 		return
 	}
@@ -254,10 +265,10 @@ func (s *Server) loadOrFetchImage(ctx context.Context, userID ident.UUID, key st
 
 		var stored bool
 		if putErr := s.Cache.Put(flightCtx, key, data, contentType, cacheControlHeader); putErr != nil {
-			slog.Error("cached-image store failed", "key", key[:16], "error", putErr)
+			slog.Error("cached-image store failed", "key", logKeyPrefix(key), "error", putErr)
 			stored = false
 		} else {
-			slog.Debug("cached-image stored", "key", key[:16])
+			slog.Debug("cached-image stored", "key", logKeyPrefix(key))
 			stored = true
 		}
 
@@ -302,10 +313,10 @@ func (s *Server) loadOrFetchThumbnail(ctx context.Context, userID ident.UUID, ke
 		if putErr := s.Cache.PutWithMeta(flightCtx, key, data, contentType, map[string]string{
 			"source-url": rawURL,
 		}, cacheControlHeader); putErr != nil {
-			slog.Error("cached-thumbnail store failed", "key", key[:16], "error", putErr)
+			slog.Error("cached-thumbnail store failed", "key", logKeyPrefix(key), "error", putErr)
 			stored = false
 		} else {
-			slog.Debug("cached-thumbnail stored", "key", key[:16])
+			slog.Debug("cached-thumbnail stored", "key", logKeyPrefix(key))
 			stored = true
 		}
 
