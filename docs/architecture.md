@@ -26,10 +26,11 @@ every query derives it from the principal, never from request input.
 
 - Per-user ExHentai cookies are sealed with AES-256-GCM using a key derived from
   `JWT_SECRET`; only a summary is returned by the API. Logs never contain values.
-- Gallery metadata and cached upstream images are public content and shared;
+- Gallery metadata and cached upstream images are shared across accounts;
   bookshelf, progress, prefill, tag preferences, passkeys and sync rows are not.
 - The upstream has no user context. A cache key must never embed user identity or
-  private URLs.
+  private URLs: keys are derived from the upstream URL alone, so the same object
+  serves every account. `AGENTS.md` records that consequence explicitly.
 
 ## Upstream and cache semantics
 
@@ -55,6 +56,12 @@ return a hit immediately and stream-fill on a miss.
   `internal/ttl`; never use a shared-cache header. Content-addressed MinIO
   responses are `private, max-age=31536000, immutable`; live proxies are
   `private, max-age=3600`; streams are `no-store`.
+- Memory is bounded per cache, not globally: the decoded-sprite LRU has an
+  entry and weight ceiling and the document dedupe window has a body budget,
+  while in-flight decodes and 30 MiB image buffers are limited only by how many
+  requests run concurrently. Size the container against peak concurrency; the
+  former in-process global image budget was removed, so no global cap replaces
+  this.
 
 ## Sync
 

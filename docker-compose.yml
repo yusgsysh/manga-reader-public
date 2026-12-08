@@ -1,6 +1,8 @@
 # Manga Reader - Docker Compose
 #
-# 前置：复制 .env.example 为 .env，设置 JWT_SECRET 与初始管理员密码。
+# 前置：复制 .env.example 为 .env。JWT_SECRET 可留空（首次启动自动生成并
+# 持久化到数据库，见 docs/deployment.md）；公网部署或需要固定密钥时再设置。
+# 初始管理员可写在这里，也可以留空后在 /setup 页面创建。
 # ExHentai Cookie 按用户在应用「设置」中配置。
 #
 # 启动：
@@ -14,7 +16,7 @@
 #   backend (Gin :8080, 对外发布 5173)
 #     ├── 静态前端（构建时 embed 进二进制，不外挂静态文件）
 #     ├── /api/* 与 SPA 回退同进程处理
-#     ├── JWT 多用户认证（JWT_SECRET 必填）
+#     ├── JWT 多用户认证（JWT_SECRET 可选：空则首启生成入库）
 #     ├── 用户级同步 Key（数据库管理，在设置页按账号创建）
 #     ├── Metrics Token / 回环限制
 #     └── 数据卷 backend_data → /app/data

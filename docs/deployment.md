@@ -65,9 +65,11 @@ and TOTP bindings.
 
 Private rows (bookshelf, progress, prefill, tag preferences, passkeys, sync
 changes) carry `user_id`; queries derive it from the JWT and ignore any
-client-supplied `user_id`. Gallery metadata and cached images are shared public
-content. Primary keys are UUIDv7 except `sync_change.id`, which is a monotonic
-replication cursor. See [architecture.md](architecture.md#identity-and-data-isolation).
+client-supplied `user_id`. Gallery metadata and cached images are shared across
+accounts, keyed by the upstream URL rather than by user — see
+[architecture.md](architecture.md#identity-and-data-isolation) for the
+trade-off. Primary keys are UUIDv7 except `sync_change.id`, which is a monotonic
+replication cursor.
 
 ## Health and metrics
 
