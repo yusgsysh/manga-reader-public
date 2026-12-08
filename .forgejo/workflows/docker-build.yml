@@ -197,6 +197,12 @@ jobs:
 
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref={0}:buildcache,mode=max', env.IMAGE) || '' }}
 
+          # The tag-translation database is rebuilt upstream daily. Keying that
+          # layer to the commit means every image built here re-downloads it
+          # instead of inheriting a stale one from the registry cache.
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
+
           provenance: false
           sbom: false
 

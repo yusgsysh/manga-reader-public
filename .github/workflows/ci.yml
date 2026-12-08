@@ -117,6 +117,27 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      # The reader depends on the local comimi patch: preloaded pages must keep
+      # the loading mascot instead of flashing white. Without this gate an
+      # innocent `bun add @yui540/comimi@x.y.z` silently drops the fix, and no
+      # other check notices (unit tests do not render comimi).
+      - name: Reader e2e (pages + loading regression)
+        run: |
+          bun run build:e2e
+          bun e2e/reader-pages.mjs
+          EXPECT_FIXED=1 bun e2e/repro-reader-loading.mjs
+
   # ------------------------------------------------------------
   # Image build on pull requests.
   #
@@ -150,6 +171,10 @@ jobs:
           push: false
           cache-from: type=gha,scope=manga-reader
           cache-to: type=gha,scope=manga-reader,mode=max
+          # Re-download the tag-translation database (rebuilt upstream daily)
+          # for every image build instead of reusing a cached stale copy.
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
           provenance: false
           sbom: false
 
@@ -220,6 +245,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=manga-reader
           cache-to: type=gha,scope=manga-reader,mode=max
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
           provenance: false
           sbom: false
 

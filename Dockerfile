@@ -3,7 +3,8 @@
 # Build (context must be the repository root):
 #   docker build -t manga-reader .
 #
-# Run (bind to loopback; JWT login is opt-in via JWT_SECRET):
+# Run (bind to loopback; authentication is always on, JWT_SECRET is optional
+# and generated into the database on first boot when unset):
 #   docker run -d -p 127.0.0.1:5173:8080 --env-file .env manga-reader
 #
 # Stages:
@@ -36,7 +37,20 @@ RUN --mount=type=cache,id=manga-bun-install,target=/root/.bun/install/cache,shar
     bun install --frozen-lockfile
 
 COPY frontend/ .
-RUN bun run db:update
+
+# Tag-translation database. EhTagTranslation publishes a new build roughly
+# daily, so the image refreshes it at build time instead of shipping whatever
+# was committed. TAG_DB_REV only feeds the layer key: CI passes the commit sha
+# so every published image re-downloads, while a plain `docker build` keeps the
+# default and reuses the cached layer.
+#
+# The download is fail-soft on purpose: a third-party "latest release" URL is
+# an unpinned dependency, and a GitHub outage must not block a release. On
+# failure the committed snapshot in frontend/public/ ships instead, and the
+# warning in the build log says which of the two is in the image.
+ARG TAG_DB_REV=snapshot
+RUN echo "tag database revision: ${TAG_DB_REV}" \
+    && bun run db:update || echo "WARNING: tag database download failed; shipping the committed snapshot"
 
 # Empty base URL → same-origin /api/*, independent of any local .env
 ENV VITE_API_BASE_URL=""

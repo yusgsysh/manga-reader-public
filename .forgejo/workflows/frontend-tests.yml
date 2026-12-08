@@ -36,4 +36,13 @@ jobs:
               bun run build:e2e
               bunx playwright install --with-deps chromium
               bun e2e/reader-pages.mjs
+              EXPECT_FIXED=1 bun e2e/repro-reader-loading.mjs
             '
+
+          # The container runs as root, so bun install leaves root-owned files
+          # in the checked-out workspace; a subsequent non-root run (or a local
+          # build on the runner) then fails with EACCES. Best effort: these
+          # runners often have no sudo.
+          sudo chown -R "$(id -u):$(id -g)" "$PWD/frontend/node_modules" \
+            || chown -R "$(id -u):$(id -g)" "$PWD/frontend/node_modules" \
+            || echo "warning: could not restore node_modules ownership"

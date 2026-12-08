@@ -12,7 +12,15 @@ bun run dev        # VITE_API_BASE_URL, default http://localhost:8080
 bun run lint       # oxlint
 bun run test       # vitest
 bun run build      # tsc -b && vite build
+bun run db:update  # refresh the committed tag-translation snapshot (network)
 ```
+
+`public/db.text.js` is a snapshot of the EhTagTranslation database, which
+upstream rebuilds about daily. The Docker build refreshes it at build time
+(`TAG_DB_REV` keys the layer to the build date) and falls back to the committed
+snapshot when the download fails, so a release never blocks on GitHub. Committing
+a refreshed snapshot is still worthwhile: it is what a failed download ships, and
+it is what `bun run dev` / `bun run build` use locally.
 
 E2E (Playwright, no real backend; `e2e/mock-server.mjs` serves the build and
 mocks `/api/*`):
