@@ -39,6 +39,9 @@ echo "goos/goarch: $(go env GOOS)/$(go env GOARCH)"
 echo "benchtime: ${benchtime} count: ${count}"
 echo
 
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
 echo "== backend: purego (forced with -tags nodynamic) =="
 mkdir -p "$tmp/parity"
 WEBP_PARITY_DIR="$tmp/parity" \
@@ -78,9 +81,6 @@ first_lib() {
     return
   done
 }
-
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 
 libwebp="$(first_lib libwebp.so "${LIBWEBP_PATH:-}")"
 libdemux="$(first_lib libwebpdemux.so "${LIBWEBPDEMUX_PATH:-}")"
