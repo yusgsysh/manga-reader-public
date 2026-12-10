@@ -83,9 +83,11 @@ jobs:
         run: go test ./...
 
       - name: Concurrency check (race)
+        if: matrix.suite == 'webp'
         run: go test -race ./internal/imageproc ./internal/webpcodec
 
       - name: Benchmark guard
+        if: matrix.suite == 'webp'
         run: bash scripts/bench_guard.sh
 
       - name: Install system libwebp (native codec benchmarks)
@@ -95,14 +97,17 @@ jobs:
           sudo apt-get install -y libwebp-dev
 
       - name: Tests on the pure-Go backend
+        if: matrix.suite == 'webp'
         run: go test -count=1 -tags nodynamic ./internal/imageproc ./internal/webpcodec
 
       - name: Tests on the system libwebp backend
+        if: matrix.suite == 'webp'
         env:
           WEBP_REQUIRE_NATIVE: "1"
         run: go test -count=1 ./internal/imageproc ./internal/webpcodec
 
       - name: Cross-backend pixel parity (pure Go -> libwebp)
+        if: matrix.suite == 'webp'
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/webp-parity"
@@ -112,6 +117,7 @@ jobs:
           WEBP_PARITY_DIR="$dir" WEBP_REQUIRE_NATIVE=1 go test ./internal/imageproc -run '^TestBackendParity$' -v -count=1
 
       - name: Codec benchmarks (pure Go + system libwebp)
+        if: matrix.suite == 'webp'
         run: bash scripts/bench_webp.sh --require-libwebp
 
   # ------------------------------------------------------------
