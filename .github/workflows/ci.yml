@@ -34,12 +34,21 @@ jobs:
 
     timeout-minutes: 15
 
+    # Core checks and the libwebp-specific gates used to run serially, making
+    # this job the critical path. Keep both suites under the same matrix so
+    # they run in parallel and still report one Backend Tests status.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, webp]
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
 
       # Caches the module cache and the build cache, so unchanged packages are
-      # not recompiled between runs.
+      # not recompiled between runs. Both matrix entries restore the same
+      # concurrency-safe Go cache.
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
@@ -48,6 +57,7 @@ jobs:
           cache-dependency-path: backend/go.sum
 
       - name: Check formatting
+        if: matrix.suite == 'core'
         run: |
           set -euo pipefail
           UNFORMATTED="$(gofmt -l . || true)"
@@ -58,15 +68,18 @@ jobs:
           fi
 
       - name: Generated Ent code is current
+        if: matrix.suite == 'core'
         run: |
           set -euo pipefail
           go generate ./internal/ent/...
           git diff --exit-code
 
       - name: Vet
+        if: matrix.suite == 'core'
         run: go vet ./...
 
       - name: Test
+        if: matrix.suite == 'core'
         run: go test ./...
 
       - name: Concurrency check (race)
@@ -76,6 +89,7 @@ jobs:
         run: bash scripts/bench_guard.sh
 
       - name: Install system libwebp (native codec benchmarks)
+        if: matrix.suite == 'webp'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebp-dev
