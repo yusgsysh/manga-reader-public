@@ -27,6 +27,7 @@ import (
 	"manga-reader/internal/synckey"
 	"manga-reader/internal/usercookie"
 	"manga-reader/internal/web"
+	"manga-reader/internal/webpcodec"
 )
 
 // corsOriginSet returns extra origins (comma-separated
@@ -192,6 +193,18 @@ func run() error {
 	}
 
 	logger := setupLogger(cfg.LogLevel)
+
+	// Resolve and verify the WebP codec before touching the database: a
+	// misconfigured backend (WEBP_BACKEND=libwebp without the library, or a
+	// loaded libwebp that fails its ABI round trip) must fail the boot instead
+	// of silently serving broken thumbnails.
+	codec, err := webpcodec.Resolve(cfg.WebPBackend)
+	if err != nil {
+		logger.Error("webp backend check failed", "error", err)
+		return err
+	}
+	codec.Log(logger)
+
 	logger.Info("starting server",
 		"port", cfg.Port,
 		"db_driver", cfg.Database.Driver,

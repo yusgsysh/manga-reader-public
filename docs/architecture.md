@@ -62,6 +62,11 @@ return a hit immediately and stream-fill on a miss.
   requests run concurrently. Size the container against peak concurrency; the
   former in-process global image budget was removed, so no global cap replaces
   this.
+- WebP encode/decode runs on the codec resolved once at startup
+  (`internal/webpcodec`): the system libwebp by default, or the pure-Go backend
+  as a logged fallback (or an explicit `-tags nodynamic` build). A loaded
+  library that fails its round trip is fatal; after `init()` the dependency
+  never switches backends. See [reports/webp-simd.md](reports/webp-simd.md).
 
 ## Sync
 
@@ -79,6 +84,8 @@ full resync. SSE carries peer changes; local changes use `/api/events/changes`.
 The measured hot paths are WebP decode/crop, gallery list queries, page-list
 parallel fetch, and detail parsing. Do not optimise by slogan: use the benchmark
 guard (`backend/scripts/bench_guard.sh`, wired into CI) and compare before/after
-on the same machine. A shared decoded sprite is roughly 20× cheaper than
-re-decoding per cell; the `(user_id, updated_at)` index is what keeps list pages
-from sorting the user's whole table. Keep those properties covered by tests.
+on the same machine. `backend/scripts/bench_webp.sh` runs the codec matrix on
+both WebP backends and refuses to present native numbers unless libwebp really
+loaded. A shared decoded sprite is roughly 20× cheaper than re-decoding per
+cell; the `(user_id, updated_at)` index is what keeps list pages from sorting
+the user's whole table. Keep those properties covered by tests.

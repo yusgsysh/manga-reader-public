@@ -74,20 +74,51 @@ RUN rm -rf internal/web/dist
 COPY --from=frontend /app/dist ./internal/web/dist
 
 # Build static binary (modernc.org/sqlite is pure-Go, no CGO needed).
+# GO_TAGS is empty by default; operators who want an explicitly pure-Go WebP
+# backend pass --build-arg GO_TAGS='-tags nodynamic' (WEBP_BACKEND=purego then
+# works, and the image needs no libwebp).
 # The Go build cache is a mount: warm builders skip recompiling stdlib and
 # unchanged packages, and it never bloats the layer cache. GOCACHE is
 # concurrency-safe (content-addressed + atomic writes), so it is left at the
 # default sharing=shared — locked would serialize parallel builds that share
 # one builder.
+ARG GO_TAGS=
 RUN --mount=type=cache,id=manga-go-build,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/manga-reader . \
-    && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/reset-admin ./cmd/reset-admin
+    CGO_ENABLED=0 go build ${GO_TAGS} -trimpath -buildvcs=false -ldflags="-s -w" -o /out/manga-reader . \
+    && CGO_ENABLED=0 go build ${GO_TAGS} -trimpath -buildvcs=false -ldflags="-s -w" -o /out/reset-admin ./cmd/reset-admin
 
 # ---- Runtime stage ----
 FROM alpine:latest
 
-# CA certificates for HTTPS requests to ExHentai, tzdata for time handling
+# libwebp is the native codec: a real C build whose DSP routines select SSE2,
+# AVX2 or NEON at runtime. gen2brain/webp loads libwebp.so AND libwebpdemux.so
+# through purego, so both runtime packages are required.
+#
+# INSTALL_LIBWEBP=0 builds the pure-Go variant used by CI to prove the fallback
+# and the WEBP_BACKEND=libwebp failure path (and by operators who explicitly
+# want a native-codec-free image).
+#
+# The unversioned libwebp.so/libwebpdemux.so symlinks are what the library asks
+# dlopen for; the runtime packages only ship libwebp.so.7 / libwebpdemux.so.2.
+#
+# Note on CGO_ENABLED=0: purego imports dlopen/dlsym from the glibc soname
+# "libdl.so.2", so the Go binary is dynamically linked and shows NEEDED
+# libdl.so.2/libc.so.6/libpthread.so.0. Alpine has no such files, but musl
+# resolves those imported symbols from its own loader/libc and starts the
+# binary (verified in the WebP Native Runtime CI job). No glibc compatibility
+# package or hand-made libc symlinks are installed.
+ARG INSTALL_LIBWEBP=1
+
 RUN apk add --no-cache ca-certificates tzdata \
+    && if [ "$INSTALL_LIBWEBP" = "1" ]; then \
+         apk add --no-cache libwebp libwebpdemux; \
+       fi \
+    && if [ "$INSTALL_LIBWEBP" = "1" ]; then \
+         set -- /usr/lib/libwebp.so.*; \
+         ln -sf "$(basename "$1")" /usr/lib/libwebp.so; \
+         set -- /usr/lib/libwebpdemux.so.*; \
+         ln -sf "$(basename "$1")" /usr/lib/libwebpdemux.so; \
+       fi \
     && adduser -D -u 10001 appuser
 
 WORKDIR /app
@@ -100,6 +131,9 @@ USER appuser
 
 ENV EHENTAI_PORT=:8080
 ENV MANGA_READER_DB_PATH=/app/data/manga-reader.db
+# auto = prefer the system libwebp, warn and fall back to pure Go when it is
+# missing. See WEBP_BACKEND in .env.example.
+ENV WEBP_BACKEND=auto
 
 VOLUME ["/app/data"]
 

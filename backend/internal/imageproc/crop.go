@@ -74,13 +74,29 @@ func CropDecoded(src image.Image, rect image.Rectangle) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v not in %v", ErrOutOfBounds, rect, src.Bounds())
 	}
 
-	cell := toNRGBA(src, rect)
-	if bounds := opaqueBounds(cell); !bounds.Empty() && bounds != cell.Bounds() {
-		cell = cropNRGBA(cell, bounds)
+	// Find the visible part in the source's alpha plane before copying any
+	// pixels: the decoded sprite already holds alpha at full resolution, so the
+	// trim scan allocates nothing and the NRGBA cell below is the only
+	// allocation (and the only copy) of the crop. Scanning the copied cell
+	// instead would allocate the full cell and then a second, trimmed copy.
+	visible := opaqueBounds(src, rect)
+	if visible.Empty() {
+		// Fully transparent cell: keep the requested rect, matching the
+		// previous behaviour of encoding the untrimmed (empty) thumbnail.
+		visible = rect
 	}
 
+	cell := toNRGBA(src, visible)
+
 	var out bytes.Buffer
-	if err := webp.Encode(&out, cell, webp.Options{Quality: DefaultCropQuality}); err != nil {
+	// Method 0 is deliberate. gen2brain/webp only applies its DefaultMethod (4)
+	// when Options is omitted entirely; passing an explicit Quality resets
+	// Method to the zero value. Spelling 0 out preserves today's output bytes
+	// and the thumbnail encoding time instead of silently switching this path
+	// to the ~5x slower method-4 setting. BenchmarkWebPEncodeMethod records the
+	// speed/size trade-off for every method.
+	opts := webp.Options{Quality: DefaultCropQuality, Method: 0}
+	if err := webp.Encode(&out, cell, opts); err != nil {
 		return nil, fmt.Errorf("encode thumbnail: %w", err)
 	}
 	return out.Bytes(), nil
@@ -93,23 +109,51 @@ func toNRGBA(src image.Image, rect image.Rectangle) *image.NRGBA {
 	return dst
 }
 
-// opaqueBounds returns the smallest rectangle containing pixels whose alpha is
-// at or above alphaThreshold. It returns an empty rectangle when the image is
-// fully transparent.
-func opaqueBounds(img *image.NRGBA) image.Rectangle {
-	b := img.Bounds()
-	minX, minY, maxX, maxY := b.Max.X, b.Max.Y, b.Min.X, b.Min.Y
+// opaqueBounds returns the smallest rectangle within rect containing pixels
+// whose alpha is at or above alphaThreshold. It returns image.Rectangle{} when
+// the region is fully transparent.
+//
+// The fast paths read the alpha plane of the formats this package produces or
+// receives (the WebP decoders yield NYCbCrA; callers may hand over NRGBA/RGBA).
+// Other formats fall back to one conversion of the region.
+func opaqueBounds(img image.Image, rect image.Rectangle) image.Rectangle {
+	switch src := img.(type) {
+	case *image.NYCbCrA:
+		if len(src.A) == 0 {
+			return rect
+		}
+		return alphaBounds(src.A, src.AStride, 1, src.Rect, rect)
+	case *image.NRGBA:
+		return alphaBounds(src.Pix[3:], src.Stride, 4, src.Rect, rect)
+	case *image.RGBA:
+		return alphaBounds(src.Pix[3:], src.Stride, 4, src.Rect, rect)
+	case *image.YCbCr:
+		// No alpha channel: every pixel is visible.
+		return rect
+	}
 
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		row := img.Pix[y*img.Stride : y*img.Stride+b.Dx()*4]
-		for x := 0; x < b.Dx(); x++ {
-			if row[x*4+3] >= alphaThreshold {
-				px := b.Min.X + x
-				if px < minX {
-					minX = px
+	// Unknown image type: convert once, then scan the converted cell. The scan
+	// is in cell coordinates, so shift it back into the source coordinate space.
+	cell := toNRGBA(img, rect)
+	return alphaBounds(cell.Pix[3:], cell.Stride, 4, cell.Rect, cell.Rect).Add(rect.Min)
+}
+
+// alphaBounds scans the alpha bytes of pix (the first pixel's alpha is pix[0],
+// one alpha byte every step bytes) for the visible extent of scan. pix belongs
+// to an image whose bounds start at imgRect.Min; stride is that image's row
+// stride.
+func alphaBounds(pix []byte, stride, step int, imgRect, scan image.Rectangle) image.Rectangle {
+	minX, minY, maxX, maxY := scan.Max.X, scan.Max.Y, scan.Min.X, scan.Min.Y
+
+	for y := scan.Min.Y; y < scan.Max.Y; y++ {
+		row := pix[(y-imgRect.Min.Y)*stride:]
+		for x := scan.Min.X; x < scan.Max.X; x++ {
+			if row[(x-imgRect.Min.X)*step] >= alphaThreshold {
+				if x < minX {
+					minX = x
 				}
-				if px >= maxX {
-					maxX = px + 1
+				if x >= maxX {
+					maxX = x + 1
 				}
 				if y < minY {
 					minY = y
@@ -125,11 +169,4 @@ func opaqueBounds(img *image.NRGBA) image.Rectangle {
 		return image.Rectangle{}
 	}
 	return image.Rect(minX, minY, maxX, maxY)
-}
-
-// cropNRGBA returns a copy of img restricted to rect.
-func cropNRGBA(img *image.NRGBA, rect image.Rectangle) *image.NRGBA {
-	dst := image.NewNRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
-	draw.Draw(dst, dst.Bounds(), img, rect.Min, draw.Src)
-	return dst
 }

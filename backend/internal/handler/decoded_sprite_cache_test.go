@@ -129,6 +129,7 @@ func BenchmarkCropSpriteCached(b *testing.B) {
 	s.spriteCache.put(url, &decodedSprite{img: img, weight: 200 * 200 * 4})
 	rect := image.Rect(0, 0, 200, 200)
 
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := s.cropSprite(url, nil, rect); err != nil {

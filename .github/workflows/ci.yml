@@ -69,8 +69,36 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Concurrency check (race)
+        run: go test -race ./internal/imageproc ./internal/webpcodec
+
       - name: Benchmark guard
         run: bash scripts/bench_guard.sh
+
+      - name: Install system libwebp (native codec benchmarks)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebp-dev
+
+      - name: Tests on the pure-Go backend
+        run: go test -count=1 -tags nodynamic ./internal/imageproc ./internal/webpcodec
+
+      - name: Tests on the system libwebp backend
+        env:
+          WEBP_REQUIRE_NATIVE: "1"
+        run: go test -count=1 ./internal/imageproc ./internal/webpcodec
+
+      - name: Cross-backend pixel parity (pure Go -> libwebp)
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/webp-parity"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          WEBP_PARITY_DIR="$dir" go test -tags nodynamic ./internal/imageproc -run '^TestBackendParity$' -v -count=1
+          WEBP_PARITY_DIR="$dir" WEBP_REQUIRE_NATIVE=1 go test ./internal/imageproc -run '^TestBackendParity$' -v -count=1
+
+      - name: Codec benchmarks (pure Go + system libwebp)
+        run: bash scripts/bench_webp.sh --require-libwebp
 
   # ------------------------------------------------------------
   # Frontend: install / lint / unit tests / production build
@@ -251,6 +279,172 @@ jobs:
           sbom: false
 
   # ------------------------------------------------------------
+  # WebP native backend: build the real runtime image, assert the
+  # shared libraries and loader symlinks, then start it and read
+  # the backend line from the logs. The pure-Go variant proves the
+  # fallback and the forced-libwebp failure path. Booting the app
+  # also runs its WebP round-trip self-test, which is what rejects
+  # an ABI-incompatible libwebp.
+  # ------------------------------------------------------------
+  webp-native-runtime:
+    name: WebP Native Runtime
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build runtime image with system libwebp
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: manga-reader:webp-native
+          cache-from: type=gha,scope=manga-reader
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
+
+      - name: Assert the runtime image carries libwebp and the loader symlinks
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/sh manga-reader:webp-native -c '
+            set -eu
+            apk info -v libwebp libwebpdemux | sort
+            test -e /usr/lib/libwebp.so
+            test -e /usr/lib/libwebpdemux.so
+            test -e /usr/lib/libwebp.so.7
+            test -e /usr/lib/libwebpdemux.so.2
+            printf "libwebp.so -> %s\n" "$(readlink /usr/lib/libwebp.so)"
+            printf "libwebpdemux.so -> %s\n" "$(readlink /usr/lib/libwebpdemux.so)"
+            if command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1; then
+              echo "compiler found in the runtime image" >&2
+              exit 1
+            fi
+          '
+
+      - name: Inspect the binary interpreter and NEEDED libraries
+        run: |
+          set -euo pipefail
+          container="$(docker create manga-reader:webp-native)"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$container:/app/manga-reader" ./manga-reader
+          echo '--- program interpreter ---'
+          readelf -l ./manga-reader | awk '/interpreter/'
+          echo '--- dynamic section ---'
+          readelf -d ./manga-reader | grep -E 'NEEDED|SONAME'
+          readelf -l ./manga-reader | grep -q 'ld-musl'
+          # purego's glibc-style NEEDED entries are resolved by the musl
+          # loader; this is what the runtime image relies on instead of
+          # installing glibc compatibility packages.
+          readelf -d ./manga-reader | grep -q 'libdl.so.2'
+
+      - name: Native backend starts and serves
+        run: |
+          set -euo pipefail
+          docker run -d --name webp-native --env LOG_LEVEL=info -p 18080:8080 manga-reader:webp-native
+          trap 'docker logs webp-native || true; docker rm -f webp-native >/dev/null 2>&1 || true' EXIT
+          healthy=
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then healthy=1; break; fi
+            sleep 1
+          done
+          if [ -z "$healthy" ]; then
+            echo "container did not become healthy" >&2
+            docker ps -a >&2
+            docker logs webp-native >&2 || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:18080/healthz
+          docker logs webp-native 2>&1 | tee native.log
+          grep -q '"msg":"WebP backend: libwebp"' native.log
+          grep -q '"backend":"libwebp"' native.log
+          grep -q '"library":"libwebp.so"' native.log
+          grep -q '"demux_library":"libwebpdemux.so"' native.log
+          grep -q '"libwebp_version":"' native.log
+
+      - name: Build pure-Go runtime variant
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: manga-reader:webp-purego
+          cache-from: type=gha,scope=manga-reader
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
+            INSTALL_LIBWEBP=0
+
+      - name: Build forced pure-Go runtime variant
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: manga-reader:webp-forced-purego
+          cache-from: type=gha,scope=manga-reader
+          build-args: |
+            TAG_DB_REV=${{ github.sha }}
+            INSTALL_LIBWEBP=0
+            GO_TAGS=-tags nodynamic
+
+      - name: Pure-Go fallback, explicit purego and forced-libwebp failure
+        run: |
+          set -euo pipefail
+
+          # Forced mode without the library must fail the boot with a non-zero
+          # exit code instead of silently degrading.
+          set +e
+          docker run --rm --env LOG_LEVEL=info --env WEBP_BACKEND=libwebp manga-reader:webp-purego >forced.log 2>&1
+          code=$?
+          set -e
+          cat forced.log
+          if [ "$code" -eq 0 ]; then
+            echo "WEBP_BACKEND=libwebp without libwebp exited 0" >&2
+            exit 1
+          fi
+          grep -q 'WEBP_BACKEND=libwebp' forced.log
+
+          # auto must fall back, warn about it, and still serve.
+          docker run -d --name webp-purego --env LOG_LEVEL=info -p 18081:8080 manga-reader:webp-purego
+          trap 'docker logs webp-purego || true; docker logs webp-forced || true; docker rm -f webp-purego webp-forced >/dev/null 2>&1 || true' EXIT
+          healthy=
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18081/healthz >/dev/null 2>&1; then healthy=1; break; fi
+            sleep 1
+          done
+          if [ -z "$healthy" ]; then
+            docker logs webp-purego >&2 || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:18081/healthz
+          docker logs webp-purego 2>&1 | tee purego.log
+          grep -q '"level":"WARN"' purego.log
+          grep -q '"msg":"WebP backend: purego"' purego.log
+          grep -q '"reason":"system libwebp unavailable' purego.log
+
+          # An explicit -tags nodynamic binary must accept WEBP_BACKEND=purego.
+          docker run -d --name webp-forced --env LOG_LEVEL=info --env WEBP_BACKEND=purego -p 18082:8080 manga-reader:webp-forced-purego
+          healthy=
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18082/healthz >/dev/null 2>&1; then healthy=1; break; fi
+            sleep 1
+          done
+          if [ -z "$healthy" ]; then
+            docker logs webp-forced >&2 || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:18082/healthz
+          docker logs webp-forced 2>&1 | tee forced-purego.log
+          grep -q '"msg":"WebP backend: purego"' forced-purego.log
+          grep -q '"reason":"built with -tags nodynamic"' forced-purego.log
+
+  # ------------------------------------------------------------
   # Job summary — commit metadata, per-job results, image tags.
   # Runs even when an earlier job failed or was skipped.
   # ------------------------------------------------------------
@@ -261,6 +455,7 @@ jobs:
       - frontend-test
       - docker-validate
       - docker-publish
+      - webp-native-runtime
 
     if: always()
 
@@ -275,6 +470,7 @@ jobs:
           FRONTEND_RESULT: ${{ needs.frontend-test.result }}
           DOCKER_VALIDATE_RESULT: ${{ needs.docker-validate.result }}
           DOCKER_PUBLISH_RESULT: ${{ needs.docker-publish.result }}
+          WEBP_NATIVE_RESULT: ${{ needs.webp-native-runtime.result }}
           IMAGE_TAGS: ${{ needs.docker-publish.outputs.tags }}
           COMMIT_SHA: ${{ github.sha }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message || github.event.pull_request.title }}
@@ -336,6 +532,7 @@ jobs:
             echo "| Backend Tests | ${BACKEND_RESULT} |"
             echo "| Frontend Tests | ${FRONTEND_RESULT} |"
             echo "| ${DOCKER_LABEL} | ${DOCKER_RESULT} |"
+            echo "| WebP Native Runtime | ${WEBP_NATIVE_RESULT} |"
             if [[ -n "${IMAGE_TAGS:-}" ]]; then
               echo
               echo "### Image tags"

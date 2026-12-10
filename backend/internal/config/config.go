@@ -32,6 +32,10 @@ type Config struct {
 	// Auth is the JWT authentication setup used by the SPA login page. Every
 	// request that touches user data is authenticated.
 	Auth AuthConfig
+	// WebPBackend selects the WebP codec backend: auto (prefer system libwebp,
+	// fall back with a warning), libwebp (require it) or purego (requires a
+	// -tags nodynamic build). Validated by internal/webpcodec at startup.
+	WebPBackend string
 }
 
 // AuthConfig configures the JWT login flow. The administrator row itself is
@@ -200,8 +204,9 @@ func Load() (*Config, error) {
 			Path:   getEnv("MANGA_READER_DB_PATH", "data/manga-reader.db"),
 			DSN:    dbDSN,
 		},
-		LogLevel: getEnv("LOG_LEVEL", "warn"),
-		DevTools: parseBoolEnv("MANGA_READER_DEV_TOOLS", false),
+		LogLevel:    getEnv("LOG_LEVEL", "warn"),
+		WebPBackend: getEnv("WEBP_BACKEND", "auto"),
+		DevTools:    parseBoolEnv("MANGA_READER_DEV_TOOLS", false),
 		Sync: SyncConfig{
 			Enabled:        parseBoolEnv("MANGA_READER_SYNC_ENABLED", true),
 			RequestTimeout: 30 * time.Second,

@@ -5,6 +5,8 @@ and the embedded React SPA.
 
 - Backend: Go, Gin, Ent (SQLite by default, PostgreSQL optional), optional
   MinIO/S3 cache and ZIP archive.
+- Images: system libwebp (SSE2/AVX2/NEON dispatch inside the C library) with a
+  logged pure-Go fallback; see [docs/reports/webp-simd.md](docs/reports/webp-simd.md).
 - Frontend: Bun, React 19, Vite, TypeScript, TanStack Query, comimi reader.
 
 ## Quick start
