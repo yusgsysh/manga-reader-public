@@ -4,6 +4,7 @@ import {
   createThumbnailQueue,
   isPageThumbnailURL,
   loadThumbnails,
+  THUMBNAIL_CONCURRENCY,
 } from "./thumbnails";
 
 describe("isPageThumbnailURL", () => {
@@ -66,6 +67,22 @@ function fakeImage(): HTMLImageElement & FakeImage {
 }
 
 describe("createThumbnailQueue", () => {
+  it("defaults to twenty concurrent image loads", () => {
+    expect(THUMBNAIL_CONCURRENCY).toBe(20);
+
+    const queue = createThumbnailQueue();
+    const imgs = Array.from({ length: 21 }, fakeImage);
+    imgs.forEach((img, i) => queue.enqueue({ img, url: `u${i}` }));
+
+    const started = () =>
+      imgs.filter((img) => img.src.startsWith("u")).length;
+    expect(started()).toBe(20);
+
+    imgs[0].fire("load");
+    expect(started()).toBe(21);
+    queue.stop();
+  });
+
   it("limits how many images load at once and drains as they finish", () => {
     const queue = createThumbnailQueue(2);
     const imgs = Array.from({ length: 5 }, fakeImage);

@@ -12,7 +12,7 @@ const LAZY_SRC = "lazyThumbSrc";
 
 // Shared cap for /page-thumbnail requests, used by the reader and gallery
 // detail page lists.
-export const THUMBNAIL_CONCURRENCY = 5;
+export const THUMBNAIL_CONCURRENCY = 20;
 
 export function isPageThumbnailURL(url: string): boolean {
   try {
@@ -44,7 +44,9 @@ interface ThumbnailQueue {
  * the image fires `load` or `error`, or when it is cancelled (e.g. removed from
  * the DOM before it finished).
  */
-export function createThumbnailQueue(concurrency = 5): ThumbnailQueue {
+export function createThumbnailQueue(
+  concurrency = THUMBNAIL_CONCURRENCY,
+): ThumbnailQueue {
   let active = 0;
   let stopped = false;
   const waiting: QueueItem[] = [];
