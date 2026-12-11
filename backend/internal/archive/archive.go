@@ -47,10 +47,7 @@ type Result struct {
 // only hard failures — context cancellation or a broken dst — return an error,
 // in which case the partially written stream must be discarded by the caller.
 func Build(ctx context.Context, dst io.Writer, pages []string, fetch Fetch, opts Options) (Result, error) {
-	conc := opts.Concurrency
-	if conc < 1 {
-		conc = 1
-	}
+	conc := max(opts.Concurrency, 1)
 	if conc > len(pages) {
 		conc = len(pages)
 	}
@@ -77,9 +74,7 @@ func Build(ctx context.Context, dst io.Writer, pages []string, fetch Fetch, opts
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < conc; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				idx := int(next.Add(1)) - 1
 				if idx >= len(pages) {
@@ -92,7 +87,7 @@ func Build(ctx context.Context, dst io.Writer, pages []string, fetch Fetch, opts
 					return
 				}
 			}
-		}()
+		})
 	}
 	go func() { wg.Wait(); close(results) }()
 

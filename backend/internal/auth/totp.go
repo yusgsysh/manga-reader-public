@@ -559,7 +559,7 @@ func (s *Service) consumeRecoveryCode(ctx context.Context, userID ident.UUID, co
 	}
 	want := s.recoveryHash(normalized)
 
-	for attempt := 0; attempt < 5; attempt++ {
+	for range 5 {
 		u, err := s.db.User.Get(ctx, userID)
 		if err != nil {
 			return false, err

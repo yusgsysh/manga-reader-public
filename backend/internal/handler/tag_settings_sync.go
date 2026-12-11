@@ -132,10 +132,7 @@ func normalizeRemoteTag(rt exhentai.UserTag) model.TagPreference {
 			action = model.TagActionDislike
 		}
 	}
-	weight := min(rt.Weight, maxTagWeight)
-	if weight < minTagWeight {
-		weight = minTagWeight
-	}
+	weight := max(min(rt.Weight, maxTagWeight), minTagWeight)
 	return model.TagPreference{Tag: syncKey(rt.Tag), Action: action, Weight: weight}
 }
 

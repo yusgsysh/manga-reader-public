@@ -53,14 +53,12 @@ func (m *tokenManager) issue(userID ident.UUID, username, role string, tokenVers
 		Username:     username,
 		Role:         role,
 		TokenVersion: tokenVersion,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    m.issuer,
-			Subject:   userID.String(),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(expires),
-			ID:        uuid.NewString(),
-		},
+		Issuer:       m.issuer,
+		Subject:      userID.String(),
+		IssuedAt:     jwt.NewNumericDate(now),
+		NotBefore:    jwt.NewNumericDate(now),
+		ExpiresAt:    jwt.NewNumericDate(expires),
+		ID:           uuid.NewString(),
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(m.secret)
 	if err != nil {

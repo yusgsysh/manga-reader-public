@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -90,12 +91,7 @@ type Identity struct {
 
 // HasScope reports whether the key includes a granted scope.
 func (i Identity) HasScope(scope string) bool {
-	for _, granted := range i.Scopes {
-		if granted == scope {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(i.Scopes, scope)
 }
 
 // Service verifies user sync keys against the database.

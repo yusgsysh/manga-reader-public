@@ -462,7 +462,7 @@ func loadWebAuthn() (WebAuthnConfig, error) {
 		}
 	}
 
-	for _, raw := range strings.Split(getEnv("MANGA_READER_WEBAUTHN_RP_ORIGINS", ""), ",") {
+	for raw := range strings.SplitSeq(getEnv("MANGA_READER_WEBAUTHN_RP_ORIGINS", ""), ",") {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue

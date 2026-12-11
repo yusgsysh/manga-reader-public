@@ -79,8 +79,8 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		meta := map[string]string{}
 		for name, values := range r.Header {
-			if strings.HasPrefix(http.CanonicalHeaderKey(name), "X-Amz-Meta-") {
-				meta[strings.TrimPrefix(http.CanonicalHeaderKey(name), "X-Amz-Meta-")] = values[0]
+			if after, ok := strings.CutPrefix(http.CanonicalHeaderKey(name), "X-Amz-Meta-"); ok {
+				meta[after] = values[0]
 			}
 		}
 		f.objects[key] = fakeObject{data: data, contentType: r.Header.Get("Content-Type"), meta: meta}

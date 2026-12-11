@@ -219,15 +219,13 @@ func BenchmarkCropParallel(b *testing.B) {
 			jobs := make(chan image.Rectangle)
 			var wg sync.WaitGroup
 			for range workers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					for rect := range jobs {
 						if _, err := CropDecoded(src, rect); err != nil {
 							failures.Add(1)
 						}
 					}
-				}()
+				})
 			}
 
 			b.ReportAllocs()

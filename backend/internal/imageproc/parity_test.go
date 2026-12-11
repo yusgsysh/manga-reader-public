@@ -86,7 +86,7 @@ func TestBackendParity(t *testing.T) {
 
 	var sumRGB, maxRGB, maxAlpha int
 	for i := 0; i < want; i += 4 {
-		for c := 0; c < 3; c++ {
+		for c := range 3 {
 			d := absDiff(otherPix[i+c], got.Pix[i+c])
 			sumRGB += d
 			if d > maxRGB {

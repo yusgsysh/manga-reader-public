@@ -35,7 +35,7 @@ import (
 // served same-origin and dev uses Vite's proxy, so the default is empty.
 func corsOriginSet() map[string]struct{} {
 	set := make(map[string]struct{})
-	for _, origin := range strings.Split(os.Getenv("MANGA_READER_CORS_ORIGINS"), ",") {
+	for origin := range strings.SplitSeq(os.Getenv("MANGA_READER_CORS_ORIGINS"), ",") {
 		if origin = strings.TrimSpace(origin); origin != "" {
 			set[origin] = struct{}{}
 		}
@@ -58,7 +58,7 @@ func sameOrigin(origin, host string) bool {
 
 func splitCSV(s string) []string {
 	var out []string
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		if part = strings.TrimSpace(part); part != "" {
 			out = append(out, part)
 		}

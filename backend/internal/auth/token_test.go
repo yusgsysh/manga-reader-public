@@ -60,14 +60,12 @@ func TestTokenManagerRejectsInvalidClaims(t *testing.T) {
 			Username:     "alice",
 			Role:         config.RoleUser,
 			TokenVersion: 0,
-			RegisteredClaims: jwt.RegisteredClaims{
-				Issuer:    "manga-reader-test",
-				Subject:   testID(1).String(),
-				IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
-				NotBefore: jwt.NewNumericDate(now.Add(-time.Minute)),
-				ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
-				ID:        "jti",
-			},
+			Issuer:       "manga-reader-test",
+			Subject:      testID(1).String(),
+			IssuedAt:     jwt.NewNumericDate(now.Add(-time.Minute)),
+			NotBefore:    jwt.NewNumericDate(now.Add(-time.Minute)),
+			ExpiresAt:    jwt.NewNumericDate(now.Add(time.Hour)),
+			ID:           "jti",
 		}
 	}
 	sign := func(claims Claims) string {

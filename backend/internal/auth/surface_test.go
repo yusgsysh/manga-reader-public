@@ -1,5 +1,7 @@
 package auth
 
+import "slices"
+
 import "testing"
 
 // TestPublicAPISurfaceIsExact turns "default deny" into a checked invariant.
@@ -27,13 +29,7 @@ func TestPublicAPISurfaceIsExact(t *testing.T) {
 		}
 	}
 	for route := range publicAPIs {
-		found := false
-		for _, w := range want {
-			if route == w {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(want, route)
 		if !found {
 			t.Errorf("unexpected public route %s", route)
 		}

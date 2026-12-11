@@ -78,7 +78,7 @@ func parseArgon2id(encoded string) (argon2Params, []byte, []byte, bool) {
 	}
 
 	var params argon2Params
-	for _, field := range strings.Split(parts[3], ",") {
+	for field := range strings.SplitSeq(parts[3], ",") {
 		key, value, ok := strings.Cut(field, "=")
 		if !ok {
 			return argon2Params{}, nil, nil, false

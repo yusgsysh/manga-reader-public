@@ -238,9 +238,7 @@ func TestCropDecodedConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, cells*4)
 	for i := range cells {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 4 {
 				rect := image.Rect(i*cellSize, 0, (i+1)*cellSize, cellSize)
 				out, err := CropDecoded(src, rect)
@@ -253,7 +251,7 @@ func TestCropDecodedConcurrent(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

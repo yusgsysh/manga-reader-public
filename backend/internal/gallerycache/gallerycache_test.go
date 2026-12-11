@@ -58,7 +58,7 @@ func TestUpsertMetaConcurrentCreate(t *testing.T) {
 	start := make(chan struct{})
 	errs := make(chan error, 8)
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		wg.Add(1)
 		go func(client *ent.Client) {
 			defer wg.Done()
