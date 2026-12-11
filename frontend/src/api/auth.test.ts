@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchAuthSession,
   login,
+  refreshAuthSession,
   register,
   logout,
   verifyTOTP,
@@ -205,6 +206,30 @@ describe("authenticated requests", () => {
     const bookshelf = calls.find((call) => call.url.endsWith("/api/bookshelf"));
     expect(new Headers(bookshelf?.init?.headers).get("Authorization")).toBe(
       "Bearer signed.jwt.token",
+    );
+  });
+
+  it("exchanges the refresh cookie for a new in-memory access token", async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith("/api/auth/refresh")) {
+        expect(init?.credentials).not.toBe("omit");
+        return json({
+          access_token: "fresh.jwt.token",
+          refresh_token: "fresh.refresh.token",
+          token_type: "Bearer",
+          expires_in: 900,
+          refresh_expires_in: 2592000,
+          user: adminUser,
+        });
+      }
+      return json({ ok: true });
+    });
+
+    await expect(refreshAuthSession()).resolves.toEqual({ user: adminUser });
+    await apiGet("/api/bookshelf");
+    const bookshelf = calls.find((call) => call.url.endsWith("/api/bookshelf"));
+    expect(new Headers(bookshelf?.init?.headers).get("Authorization")).toBe(
+      "Bearer fresh.jwt.token",
     );
   });
 

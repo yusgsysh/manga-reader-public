@@ -5,11 +5,12 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ??
   (import.meta.env.DEV ? "http://localhost:8080" : "");
 
-// The JWT returned by /api/auth/login is primarily stored by the browser in an
-// HttpOnly cookie (set server-side). This in-memory copy lets same-tab calls
-// send the standard Authorization header without exposing the token to
-// localStorage/XSS. A refresh restores the session through the cookie.
+// The short-lived JWT returned by /api/auth/login is kept in memory for the
+// standard Authorization header. The browser also receives it in an HttpOnly
+// cookie for images/SSE/downloads; the separate rotating refresh token stays in
+// an HttpOnly cookie scoped to /api/auth.
 let accessToken: string | null = null;
+let refreshPromise: Promise<string> | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
@@ -17,6 +18,64 @@ export function setAccessToken(token: string | null): void {
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+function pathname(path: string): string {
+  try {
+    return new URL(path, window.location.origin).pathname;
+  } catch {
+    return path.split("?", 1)[0];
+  }
+}
+
+// These endpoints either create a session, validate a one-time credential, or
+// perform refresh themselves. Retrying them after a 401 would loop or turn an
+// expected credential error into a global logout.
+function canRefreshOn401(path: string): boolean {
+  const pathnameValue = pathname(path);
+  if (pathnameValue === "/api/auth/refresh" || pathnameValue === "/api/auth/status") {
+    return false;
+  }
+  return ![
+    "/api/auth/login",
+    "/api/auth/totp/verify",
+    "/api/auth/passkey/login/begin",
+    "/api/auth/passkey/login/finish",
+  ].includes(pathnameValue);
+}
+
+async function requestRefresh(): Promise<string> {
+  const res = await fetch(buildApiUrl("/api/auth/refresh"), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) message = body.error;
+    } catch {
+      // ignore parse error
+    }
+    throw new ApiRequestError(res.status, message);
+  }
+  const body = (await res.json()) as { access_token?: string };
+  if (!body.access_token) {
+    throw new ApiRequestError(500, "refresh response missing access_token");
+  }
+  setAccessToken(body.access_token);
+  return body.access_token;
+}
+
+// Concurrent 401s share one rotation so two parallel queries cannot redeem the
+// same single-use refresh token.
+function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = requestRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -30,7 +89,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 // Coalesce a burst of 401s (several queries failing together) into one
 // redirect. Without this every request would race to navigate to /login.
 function notifyUnauthorized(): void {
-  accessToken = null;
+  setAccessToken(null);
   if (unauthorizedScheduled) return;
   unauthorizedScheduled = true;
   queueMicrotask(() => {
@@ -66,7 +125,7 @@ export function buildApiUrl(
   return url.toString();
 }
 
-export async function fetchChecked(path: string, init?: RequestInit): Promise<Response> {
+async function fetchOnce(path: string, init?: RequestInit): Promise<Response> {
   // Same-origin requests send the HttpOnly cookie by default. In the Vite
   // dev setup the API is cross-origin (5173 -> 8080) and needs an explicit
   // credentials mode. Keep the original init object otherwise so existing
@@ -87,21 +146,41 @@ export async function fetchChecked(path: string, init?: RequestInit): Promise<Re
       credentials: init?.credentials ?? "include",
     };
   }
+  return fetch(path, nextInit);
+}
 
-  const res = await fetch(path, nextInit);
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+async function readResponseError(res: Response): Promise<ApiRequestError> {
+  let message = `Request failed (${res.status})`;
+  try {
+    const body = await res.json();
+    if (body.error) message = body.error;
+  } catch {
+    // ignore parse error
+  }
+  return new ApiRequestError(res.status, message);
+}
+
+export async function fetchChecked(path: string, init?: RequestInit): Promise<Response> {
+  let res = await fetchOnce(path, init);
+  if (res.status === 401 && canRefreshOn401(path)) {
+    // Read the original error before consuming the response in a refresh retry.
+    const originalError = await readResponseError(res);
     try {
-      const body = await res.json();
-      if (body.error) message = body.error;
+      await refreshAccessToken();
     } catch {
-      // ignore parse error
+      // The original 401 is the useful error for the caller. A failed refresh
+      // means there is no restorable session, so reset auth state once.
+      notifyUnauthorized();
+      throw originalError;
     }
-    // A failed login is an expected credential error, not a session expiry.
-    if (res.status === 401 && !path.includes("/api/auth/login")) {
+    res = await fetchOnce(path, init);
+  }
+  if (!res.ok) {
+    const err = await readResponseError(res);
+    if (res.status === 401 && canRefreshOn401(path)) {
       notifyUnauthorized();
     }
-    throw new ApiRequestError(res.status, message);
+    throw err;
   }
   return res;
 }

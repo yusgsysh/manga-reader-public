@@ -1,6 +1,6 @@
-// Package auth implements the multi-user JWT login flow: Argon2id password
-// storage, HS256 access tokens, the Gin middleware that guards every
-// user-private API route, and the /api/auth/* handlers.
+// Package auth implements the multi-user login flow: Argon2id password
+// storage, HS256 access tokens, rotating opaque refresh tokens, the Gin
+// middleware that guards every user-private API route, and /api/auth/*.
 package auth
 
 import (
@@ -18,15 +18,17 @@ import (
 
 	"manga-reader/internal/config"
 	"manga-reader/internal/ent"
+	"manga-reader/internal/ent/refreshtoken"
 	"manga-reader/internal/ent/user"
 	"manga-reader/internal/httpx"
 	"manga-reader/internal/requestid"
 )
 
 const (
-	// CookieName is the HttpOnly cookie that carries the same JWT as the
-	// Authorization header. It restores the session after a refresh and
-	// authenticates direct download links (Prefill ZIP) without JavaScript.
+	// CookieName carries the short-lived access JWT. It restores the session
+	// after a refresh and authenticates direct download links (Prefill ZIP),
+	// images and EventSource without JavaScript. RefreshCookieName is the
+	// separate rotating credential used only by /api/auth/*.
 	CookieName = "manga_reader_auth"
 
 	// principalKey is private so handlers cannot be tricked into trusting a
@@ -85,6 +87,12 @@ type loginBucket struct {
 // New builds the auth service. Authentication is always on: the SPA login page
 // and the default-deny middleware are the only entry points to user data.
 func New(db *ent.Client, cfg config.AuthConfig) *Service {
+	if cfg.JWTExpiresIn <= 0 {
+		cfg.JWTExpiresIn = 15 * time.Minute
+	}
+	if cfg.JWTRefreshExpiresIn <= 0 {
+		cfg.JWTRefreshExpiresIn = 30 * 24 * time.Hour
+	}
 	if cfg.WebAuthn.RPDisplayName == "" {
 		cfg.WebAuthn.RPDisplayName = "Manga Reader"
 	}
@@ -172,6 +180,7 @@ var publicAPIs = map[string]struct{}{
 	"/api/auth/login":    {},
 	"/api/auth/register": {},
 	"/api/auth/status":   {},
+	"/api/auth/refresh":  {},
 
 	// Passkey login is passwordless: the browser must be able to start and
 	// finish a discoverable ceremony while signed out. Registration and
@@ -289,6 +298,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.POST("/api/auth/register", noStore, s.handleRegister)
 	r.GET("/api/auth/status", noStore, s.handleStatus)
 	r.POST("/api/auth/logout", noStore, s.handleLogout)
+	r.POST("/api/auth/refresh", noStore, s.handleRefresh)
 
 	// Passkeys. The two login routes are public; the rest require the normal
 	// session and only ever touch the authenticated principal's credentials.
@@ -327,15 +337,16 @@ func userJSON(id ident.UUID, username, role string) gin.H {
 	}
 }
 
-// sessionResponse is the login/register/passkey payload. Keeping it in one
-// place means a passkey login is indistinguishable to the SPA from a password
-// login: same token, cookie and identity.
-func (s *Service) sessionResponse(token string, u *ent.User) gin.H {
+// sessionResponse is the login/register/passkey/refresh payload. Keeping it in
+// one place means every login method issues the same token pair and identity.
+func (s *Service) sessionResponse(tokens sessionTokens, u *ent.User) gin.H {
 	return gin.H{
-		"access_token": token,
-		"token_type":   "Bearer",
-		"expires_in":   s.cfg.ExpiresInSeconds(),
-		"user":         userJSON(u.ID, u.Username, u.Role),
+		"access_token":       tokens.accessToken,
+		"refresh_token":      tokens.refreshToken,
+		"token_type":         "Bearer",
+		"expires_in":         s.cfg.ExpiresInSeconds(),
+		"refresh_expires_in": s.cfg.RefreshExpiresInSeconds(),
+		"user":               userJSON(u.ID, u.Username, u.Role),
 	}
 }
 
@@ -356,6 +367,16 @@ func (s *Service) handleStatus(c *gin.Context) {
 	var user any
 	if principal, err := s.authenticate(c); err == nil {
 		user = userJSON(principal.ID, principal.Username, principal.Role)
+	} else if cookie, err := c.Cookie(RefreshCookieName); err == nil && cookie != "" {
+		// A page reload usually arrives after the in-memory access token is
+		// gone. Restore through the refresh cookie in the same boot probe and
+		// rotate the refresh credential while doing so.
+		if tokens, err := s.rotateRefreshToken(c.Request.Context(), cookie); err == nil {
+			s.setSessionCookies(c, tokens)
+			user = userJSON(tokens.user.ID, tokens.user.Username, tokens.user.Role)
+		} else if errors.Is(err, ErrInvalidRefreshToken) {
+			s.clearCookie(c)
+		}
 	}
 
 	httpx.JSON(c, http.StatusOK, gin.H{
@@ -426,17 +447,17 @@ func (s *Service) handleRegister(c *gin.Context) {
 		return
 	}
 
-	token, expires, err := s.tokens.issue(u.ID, u.Username, u.Role, u.TokenVersion)
+	tokens, err := s.issueSession(ctx, u)
 	if err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "registration failed"})
 		return
 	}
-	s.setCookie(c, token, expires)
+	s.setSessionCookies(c, tokens)
 	slog.Info("administrator registered",
 		"request_id", requestid.From(c),
 		"username", u.Username,
 	)
-	httpx.JSON(c, http.StatusOK, s.sessionResponse(token, u))
+	httpx.JSON(c, http.StatusOK, s.sessionResponse(tokens, u))
 }
 
 func (s *Service) handleLogin(c *gin.Context) {
@@ -512,14 +533,14 @@ func (s *Service) handleLogin(c *gin.Context) {
 		return
 	}
 
-	token, expires, err := s.tokens.issue(u.ID, u.Username, u.Role, u.TokenVersion)
+	tokens, err := s.issueSession(ctx, u)
 	if err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "login failed"})
 		return
 	}
-	s.setCookie(c, token, expires)
+	s.setSessionCookies(c, tokens)
 	loginResult = "success"
-	httpx.JSON(c, http.StatusOK, s.sessionResponse(token, u))
+	httpx.JSON(c, http.StatusOK, s.sessionResponse(tokens, u))
 }
 
 func (s *Service) handleLogout(c *gin.Context) {
@@ -528,13 +549,30 @@ func (s *Service) handleLogout(c *gin.Context) {
 		httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-	// Bump token_version so this and every other outstanding token for the
-	// account fail validation immediately. This is server-side revocation,
-	// not just a client-side cookie deletion.
-	if err := s.db.User.Update().
+	// Bump token_version so this and every other outstanding access token for
+	// the account fail validation immediately, and delete every refresh token
+	// so a copied browser cookie cannot mint a replacement session.
+	ctx := c.Request.Context()
+	tx, err := s.db.Tx(ctx)
+	if err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "logout failed"})
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := tx.User.Update().
 		Where(user.ID(principal.ID)).
 		AddTokenVersion(1).
-		Exec(c.Request.Context()); err != nil {
+		Exec(ctx); err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "logout failed"})
+		return
+	}
+	if _, err := tx.RefreshToken.Delete().
+		Where(refreshtoken.UserIDEQ(principal.ID)).
+		Exec(ctx); err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "logout failed"})
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "logout failed"})
 		return
 	}
@@ -542,7 +580,12 @@ func (s *Service) handleLogout(c *gin.Context) {
 	httpx.JSON(c, http.StatusOK, gin.H{"success": true})
 }
 
-func (s *Service) setCookie(c *gin.Context, token string, expires time.Time) {
+func (s *Service) setSessionCookies(c *gin.Context, tokens sessionTokens) {
+	s.setAccessCookie(c, tokens.accessToken, tokens.accessExpires)
+	s.setRefreshCookie(c, tokens.refreshToken, tokens.refreshExpires)
+}
+
+func (s *Service) setAccessCookie(c *gin.Context, token string, expires time.Time) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     CookieName,
 		Value:    token,
@@ -558,17 +601,42 @@ func (s *Service) setCookie(c *gin.Context, token string, expires time.Time) {
 	})
 }
 
-func (s *Service) clearCookie(c *gin.Context) {
+func (s *Service) setRefreshCookie(c *gin.Context, token string, expires time.Time) {
 	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     CookieName,
-		Value:    "",
-		Path:     "/",
+		Name:     RefreshCookieName,
+		Value:    token,
+		Path:     refreshCookiePath,
 		HttpOnly: true,
 		Secure:   s.cookieSecure(c),
 		SameSite: http.SameSiteLaxMode,
-		Expires:  time.Unix(1, 0),
-		MaxAge:   -1,
+		Expires:  expires,
+		MaxAge:   s.cfg.RefreshExpiresInSeconds(),
 	})
+}
+
+func (s *Service) clearCookie(c *gin.Context) {
+	for _, cookie := range []*http.Cookie{
+		{
+			Name:     CookieName,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   s.cookieSecure(c),
+			SameSite: http.SameSiteLaxMode,
+			Expires:  time.Unix(1, 0),
+			MaxAge:   -1,
+		},
+		{
+			Name:     RefreshCookieName,
+			Path:     refreshCookiePath,
+			HttpOnly: true,
+			Secure:   s.cookieSecure(c),
+			SameSite: http.SameSiteLaxMode,
+			Expires:  time.Unix(1, 0),
+			MaxAge:   -1,
+		},
+	} {
+		http.SetCookie(c.Writer, cookie)
+	}
 }
 
 // cookieSecure resolves the Secure flag for auth-related cookies. Auto follows

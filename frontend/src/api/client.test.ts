@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiDelete, apiGet, setUnauthorizedHandler } from "./client";
+import {
+  apiDelete,
+  apiGet,
+  getAccessToken,
+  setAccessToken,
+  setUnauthorizedHandler,
+} from "./client";
 
 const fetchMock = vi.fn();
 const originalFetch = globalThis.fetch;
@@ -11,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  setAccessToken(null);
   setUnauthorizedHandler(null);
 });
 
@@ -53,5 +60,49 @@ describe("request body handling", () => {
     // notifyUnauthorized coalesces into a microtask.
     await Promise.resolve();
     expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes an expired access token and retries the request", async () => {
+    setAccessToken("expired-token");
+    let refreshCalls = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/auth/refresh")) {
+        refreshCalls += 1;
+        return jsonResponse({ access_token: "fresh-token" });
+      }
+      const authorization = new Headers(init?.headers).get("Authorization");
+      if (authorization === "Bearer expired-token") {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      expect(authorization).toBe("Bearer fresh-token");
+      return jsonResponse({ ok: true });
+    });
+
+    await expect(apiGet("/api/bookshelf")).resolves.toEqual({ ok: true });
+    expect(refreshCalls).toBe(1);
+    expect(getAccessToken()).toBe("fresh-token");
+  });
+
+  it("coalesces concurrent 401s into one refresh rotation", async () => {
+    setAccessToken("expired-token");
+    let refreshCalls = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/auth/refresh")) {
+        refreshCalls += 1;
+        return jsonResponse({ access_token: "fresh-token" });
+      }
+      if (new Headers(init?.headers).get("Authorization") === "Bearer expired-token") {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    await expect(Promise.all([apiGet("/api/bookshelf"), apiGet("/api/prefill")])).resolves.toEqual([
+      { ok: true },
+      { ok: true },
+    ]);
+    expect(refreshCalls).toBe(1);
   });
 });

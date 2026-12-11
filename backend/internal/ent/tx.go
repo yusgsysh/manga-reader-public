@@ -24,6 +24,8 @@ type Tx struct {
 	PrefillJob *PrefillJobClient
 	// ReadingProgress is the client for interacting with the ReadingProgress builders.
 	ReadingProgress *ReadingProgressClient
+	// RefreshToken is the client for interacting with the RefreshToken builders.
+	RefreshToken *RefreshTokenClient
 	// SyncChange is the client for interacting with the SyncChange builders.
 	SyncChange *SyncChangeClient
 	// SyncState is the client for interacting with the SyncState builders.
@@ -175,6 +177,7 @@ func (tx *Tx) init() {
 	tx.Passkey = NewPasskeyClient(tx.config)
 	tx.PrefillJob = NewPrefillJobClient(tx.config)
 	tx.ReadingProgress = NewReadingProgressClient(tx.config)
+	tx.RefreshToken = NewRefreshTokenClient(tx.config)
 	tx.SyncChange = NewSyncChangeClient(tx.config)
 	tx.SyncState = NewSyncStateClient(tx.config)
 	tx.TagPreference = NewTagPreferenceClient(tx.config)

@@ -16,6 +16,7 @@ import (
 	"manga-reader/internal/ent/passkey"
 	"manga-reader/internal/ent/prefilljob"
 	"manga-reader/internal/ent/readingprogress"
+	"manga-reader/internal/ent/refreshtoken"
 	"manga-reader/internal/ent/syncchange"
 	"manga-reader/internal/ent/tagpreference"
 	"manga-reader/internal/ent/tagsyncbaseline"
@@ -337,6 +338,10 @@ func (s *Server) handleAdminUserDelete(c *gin.Context) {
 		return
 	}
 	if _, err := tx.Passkey.Delete().Where(passkey.UserIDEQ(userID)).Exec(ctx); err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
+		return
+	}
+	if _, err := tx.RefreshToken.Delete().Where(refreshtoken.UserIDEQ(userID)).Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
 		return
 	}

@@ -21,8 +21,10 @@ collaborative editing; Ent generation/build time becomes unacceptable.
 
 Authentication is mandatory for every `/api/*` route except the explicit
 allowlist in `internal/auth` (enforced by `TestPublicAPISurfaceIsExact`).
-A JWT carries both `sub` and `user_id`; every private table stores `user_id` and
-every query derives it from the principal, never from request input.
+A short-lived access JWT carries both `sub` and `user_id`; a separate opaque
+refresh token is stored only as a hash and rotated on use. Every private table
+stores `user_id` and every query derives it from the principal, never from
+request input.
 
 - Per-user ExHentai cookies are sealed with AES-256-GCM using a key derived from
   `JWT_SECRET`; only a summary is returned by the API. Logs never contain values.

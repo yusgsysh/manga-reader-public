@@ -116,21 +116,21 @@ Multi-user mode is always on. `JWT_SECRET` is optional: when unset the API gener
 
 ### Public vs protected
 
-Public (no user JWT): `/api/auth/login`, `/api/auth/register` (first-admin setup only), `/api/auth/status`, `/api/auth/passkey/login/begin`, `/api/auth/passkey/login/finish`, `/api/auth/totp/verify`. Peer sync endpoints `/api/sync/push` and `/api/sync/events` require a user sync key instead (separate middleware).
+Public (no user JWT): `/api/auth/login`, `/api/auth/register` (first-admin setup only), `/api/auth/status`, `/api/auth/refresh`, `/api/auth/passkey/login/begin`, `/api/auth/passkey/login/finish`, `/api/auth/totp/verify`. Peer sync endpoints `/api/sync/push` and `/api/sync/events` require a user sync key instead (separate middleware).
 
 Every other `/api/*` route requires a valid user JWT: search, galleries, image proxies (the browser sends the same-origin HttpOnly cookie), `/api/auth/logout`, `/api/auth/passkeys*`, `/api/auth/totp`, `/api/auth/totp/setup`, `/api/auth/totp/enable`, `/api/auth/totp/disable`, `/api/auth/totp/recovery-codes`, `/api/bookshelf*`, `/api/progress*`, `/api/recently-read`, `/api/reading-progress/cleanup`, `/api/tag-settings*`, `/api/prefill*`, `/api/settings*`, `/api/sync/config`, `/api/sync/status`, `/api/dev/*`, `/api/admin/*`. The middleware is default-deny.
 
 ### User isolation
 
-Every private row carries `user_id`: `bookshelf`, `reading_progress`, `prefill_job`, `tag_preference`, `tag_sync_baseline`, `sync_change`, `user_setting`, `passkey`. Every query/create/update/delete takes the user ID from the verified JWT and includes it in the predicate. `user_id` in a path, query, header or body is ignored.
+Every private row carries `user_id`: `bookshelf`, `reading_progress`, `prefill_job`, `tag_preference`, `tag_sync_baseline`, `sync_change`, `user_setting`, `passkey`, `refresh_token`. Every query/create/update/delete takes the user ID from the verified JWT and includes it in the predicate. `user_id` in a path, query, header or body is ignored.
 
 `gallery_cache` and public image/thumbnail caches remain instance-wide because they are upstream metadata rather than user data.
 
 ### JWT claims
 
-The JWT carries `sub` (user id), `user_id`, `username`, `role`, `iss`, `iat`, `exp`, `jti` and `ver` (logout generation). `sub` and `user_id` must match. Roles are `admin` and `user`.
+The access JWT carries `sub` (user id), `user_id`, `username`, `role`, `iss`, `iat`, `exp`, `jti` and `ver` (logout generation). `sub` and `user_id` must match. Roles are `admin` and `user`.
 
-Send the token as `Authorization: Bearer <access_token>`. Browsers may use the `manga_reader_auth` HttpOnly cookie set by login instead; this covers page refreshes, `<img>`/EventSource and direct ZIP download links.
+Send the access token as `Authorization: Bearer <access_token>`. Browsers may use the `manga_reader_auth` HttpOnly cookie set by login instead; this covers page refreshes, `<img>`/EventSource and direct ZIP download links. The separate `manga_reader_refresh` HttpOnly cookie is scoped to `/api/auth`, stores only an opaque single-use credential, and is rotated on every refresh.
 
 ### 0.1 Login
 
@@ -145,8 +145,10 @@ Success `200`:
 ```json
 {
   "access_token": "<JWT>",
+  "refresh_token": "<opaque-token>",
   "token_type": "Bearer",
-  "expires_in": 3600,
+  "expires_in": 900,
+  "refresh_expires_in": 2592000,
   "user": { "id": "7a6c…", "user_id": "7a6c…", "username": "admin", "role": "admin" }
 }
 ```
@@ -159,7 +161,7 @@ If the account has TOTP enabled, a correct password instead returns `200` with a
 { "mfa_required": true, "mfa_token": "<JWT>", "expires_in": 300, "method": "totp" }
 ```
 
-Complete the login with `POST /api/auth/totp/verify` (see 0.6). The `mfa_token` uses a distinct issuer, so it is rejected by every protected route.
+Complete the login with `POST /api/auth/totp/verify` (see 0.7). The `mfa_token` uses a distinct issuer, so it is rejected by every protected route.
 
 ### 0.2 Register first administrator (public)
 
@@ -176,8 +178,10 @@ Success `200`:
 ```json
 {
   "access_token": "<JWT>",
+  "refresh_token": "<opaque-token>",
   "token_type": "Bearer",
-  "expires_in": 3600,
+  "expires_in": 900,
+  "refresh_expires_in": 2592000,
   "user": { "id": "7a6c…", "user_id": "7a6c…", "username": "admin", "role": "admin" }
 }
 ```
@@ -188,7 +192,7 @@ Failure `409 {"error":"already initialized"}` once any account exists; `400` for
 
 `GET /api/auth/status`
 
-The SPA's boot probe. It is public so a signed-out visitor can discover first-run state; when the request carries a valid session (cookie or bearer token) the identity is included as well, so a page refresh restores the session in one round-trip. Login and register return the same `user` object, which is why there is no separate `/api/auth/me`.
+The SPA's boot probe. It is public so a signed-out visitor can discover first-run state; when the request carries a valid access session (cookie or bearer token) the identity is included. If the access token is missing or expired but the refresh cookie is valid, this endpoint rotates the refresh token, sets replacement cookies and still restores the identity in one round-trip. Login and register return the same `user` object, which is why there is no separate `/api/auth/me`.
 
 ```json
 {
@@ -197,19 +201,29 @@ The SPA's boot probe. It is public so a signed-out visitor can discover first-ru
 }
 ```
 
-Signed out (or with an invalid/revoked token) `user` is `null`. A stale token never makes the probe itself fail; the protected routes still answer `401` and clear the cookie.
+Signed out (or with an invalid/revoked access and refresh token) `user` is `null`. A stale token never makes the probe itself fail; the protected routes still answer `401` and clear the auth cookies.
 
-### 0.4 Logout
+### 0.4 Refresh
+
+`POST /api/auth/refresh` (public; requires a valid refresh token)
+
+Browsers send the `manga_reader_refresh` HttpOnly cookie. Non-browser clients may instead send `{"refresh_token":"…"}`. Success returns the same token-pair payload as login, sets both replacement cookies, and invalidates the submitted refresh token. Replaying a consumed, expired or revoked token returns `401`.
+
+```json
+{ "access_token": "<JWT>", "refresh_token": "<opaque-token>", "token_type": "Bearer", "expires_in": 900, "refresh_expires_in": 2592000, "user": { "id": "7a6c…", "user_id": "7a6c…", "username": "admin", "role": "admin" } }
+```
+
+### 0.5 Logout
 
 `POST /api/auth/logout` (requires JWT)
 
-Increments `users.token_version` and clears the auth cookie. All tokens issued before logout return `401` immediately.
+Increments `users.token_version`, deletes every refresh token for the account and clears both auth cookies. All access and refresh tokens issued before logout return `401` immediately.
 
 ```json
 { "success": true }
 ```
 
-### 0.5 Passkeys (WebAuthn)
+### 0.6 Passkeys (WebAuthn)
 
 Passkeys are an additional passwordless login method. A credential's private key stays on the user's device/authenticator; the server stores only the public key, flags and signature counter. Registration requires a session; login does not. The browser requires a secure context (HTTPS or `localhost`).
 
@@ -227,7 +241,7 @@ Ceremonies are two requests. The begin call stores the challenge server-side and
 
 Relying-party defaults follow the request `Origin` (RP ID = its hostname). Behind a reverse proxy that rewrites `Host`, pin them with `MANGA_READER_WEBAUTHN_RP_ID` and `MANGA_READER_WEBAUTHN_RP_ORIGINS`. Each account may hold at most 20 passkeys.
 
-### 0.6 TOTP two-factor authentication
+### 0.7 TOTP two-factor authentication
 
 An optional second factor for password login. Passkey login is unaffected: a WebAuthn credential is already a phishing-resistant multi-factor authenticator.
 
@@ -248,7 +262,7 @@ Details:
 - `disable` and `recovery-codes` require both the password and a valid TOTP/recovery code. Losing every authenticator and recovery code cannot be recovered through a public endpoint; run `reset-admin` on the server: it resets the password and clears TOTP/recovery codes by default.
 - `MANGA_READER_TOTP_ISSUER` sets the issuer label shown by the authenticator app. Changing `JWT_SECRET` invalidates existing TOTP enrollments (they must be re-bound).
 
-### 0.7 ExHentai Cookie and site preference
+### 0.8 ExHentai Cookie and site preference
 
 All routes are scoped to the JWT user.
 
@@ -286,7 +300,7 @@ Cookie responses contain only a non-secret summary:
 - The per-user `site` picks the browsing host: `e-hentai` (default) scrapes e-hentai.org, `exhentai` scrapes exhentai.org (search, listings, gallery pages, torrents; gallery ids/tokens are valid on both). The session cookie jar authenticates both hosts; with no cookie stored, e-hentai browsing is anonymous and exhentai endpoints answer `412` (precondition failed). Tag synchronisation always uses exhentai — the `s.exhentai.org` mutation API has no e-hentai equivalent.
 - `status` is `unset`, `unverified`, `valid` or `invalid`; `verify` performs one authenticated upstream request.
 
-### 0.8 User administration (admin)
+### 0.9 User administration (admin)
 
 | Method | Path | Body |
 |--------|------|------|
@@ -297,11 +311,11 @@ Cookie responses contain only a non-secret summary:
 | PATCH | `/api/admin/users/:id/status` | `{ "status": "active" \| "disabled" }` |
 | DELETE | `/api/admin/users/:id` | - |
 
-- Password/role/status changes increment `token_version`, revoking that user's existing tokens.
+- Password/role/status changes increment `token_version`, revoking that user's existing access and refresh tokens.
 - The last active administrator cannot be demoted, disabled or deleted; an administrator cannot delete their own account.
 - Deleting a user removes their private rows (bookshelf, progress, prefill jobs, tag preferences/baseline, outbox, settings) in one transaction.
 
-### 0.9 System-level endpoints
+### 0.10 System-level endpoints
 
 - `/api/sync/config` and `/api/sync/status` are instance-wide: administrator JWT required.
 - `/api/dev/*` is administrator-only (and only registered when `MANGA_READER_DEV_TOOLS=true`).

@@ -17,6 +17,7 @@ import (
 
 	"manga-reader/internal/config"
 	"manga-reader/internal/ent"
+	"manga-reader/internal/ent/refreshtoken"
 )
 
 func newTestClient(t *testing.T) *ent.Client {
@@ -86,24 +87,47 @@ func doJSON(r http.Handler, method, path, body, token string) *httptest.Response
 	return w
 }
 
-func login(t *testing.T, r http.Handler, username, password string) (string, *httptest.ResponseRecorder) {
+type loginResponse struct {
+	AccessToken      string `json:"access_token"`
+	RefreshToken     string `json:"refresh_token"`
+	TokenType        string `json:"token_type"`
+	ExpiresIn        int    `json:"expires_in"`
+	RefreshExpiresIn int    `json:"refresh_expires_in"`
+}
+
+func doJSONCookies(r http.Handler, method, path, body string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func loginSession(t *testing.T, r http.Handler, username, password string) (loginResponse, *httptest.ResponseRecorder) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"username": username, "password": password})
 	w := doJSON(r, http.MethodPost, "/api/auth/login", string(body), "")
 	if w.Code != http.StatusOK {
-		return "", w
+		return loginResponse{}, w
 	}
-	var res struct {
-		AccessToken string `json:"access_token"`
-		TokenType   string `json:"token_type"`
-		ExpiresIn   int    `json:"expires_in"`
-	}
+	var res loginResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 		t.Fatalf("decode login: %v", err)
 	}
-	if res.TokenType != "Bearer" || res.AccessToken == "" || res.ExpiresIn <= 0 {
+	if res.TokenType != "Bearer" || res.AccessToken == "" || res.RefreshToken == "" || res.ExpiresIn <= 0 || res.RefreshExpiresIn <= 0 {
 		t.Fatalf("unexpected login response: %s", w.Body.String())
 	}
+	return res, w
+}
+
+func login(t *testing.T, r http.Handler, username, password string) (string, *httptest.ResponseRecorder) {
+	t.Helper()
+	res, w := loginSession(t, r, username, password)
 	return res.AccessToken, w
 }
 
@@ -137,9 +161,13 @@ func TestLoginSuccessAndProtectedRoutes(t *testing.T) {
 	if token == "" {
 		t.Fatalf("login failed: %d %s", w.Code, w.Body.String())
 	}
-	cookies := w.Result().Cookies()
-	if len(cookies) == 0 || cookies[0].Name != CookieName || !cookies[0].HttpOnly {
-		t.Fatalf("login did not set an HttpOnly cookie: %+v", cookies)
+	accessCookie := findCookie(w, CookieName)
+	refreshCookie := findCookie(w, RefreshCookieName)
+	if accessCookie == nil || !accessCookie.HttpOnly || accessCookie.Value != token {
+		t.Fatalf("login access cookie = %+v, want HttpOnly token", accessCookie)
+	}
+	if refreshCookie == nil || !refreshCookie.HttpOnly || refreshCookie.Value == "" || refreshCookie.Path != refreshCookiePath {
+		t.Fatalf("login refresh cookie = %+v, want scoped HttpOnly token", refreshCookie)
 	}
 	var loginRes struct {
 		User *struct {
@@ -469,6 +497,117 @@ func TestStatusIncludesUserForValidToken(t *testing.T) {
 	}
 	if res.User.ID == "" || res.User.ID != res.User.UserID {
 		t.Fatalf("status user ids = %q/%q, want one shared id", res.User.ID, res.User.UserID)
+	}
+}
+
+func TestRefreshRotatesTokenPairAndRejectsReplay(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	session, loginW := loginSession(t, r, "admin", "password123")
+	oldRefresh := findCookie(loginW, RefreshCookieName)
+	if oldRefresh == nil {
+		t.Fatal("login did not set a refresh cookie")
+	}
+
+	w := doJSONCookies(r, http.MethodPost, "/api/auth/refresh", "", oldRefresh)
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	var rotated loginResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &rotated); err != nil {
+		t.Fatalf("decode refresh: %v", err)
+	}
+	if rotated.AccessToken == "" || rotated.RefreshToken == "" || rotated.AccessToken == session.AccessToken || rotated.RefreshToken == session.RefreshToken {
+		t.Fatalf("refresh did not rotate both tokens: %s", w.Body.String())
+	}
+	if got := doJSON(r, http.MethodGet, "/api/bookshelf", "", rotated.AccessToken); got.Code != http.StatusOK {
+		t.Fatalf("rotated access token = %d, want 200", got.Code)
+	}
+
+	// The consumed refresh token is single-use, even though the old access
+	// token remains valid until its own expiry.
+	if got := doJSONCookies(r, http.MethodPost, "/api/auth/refresh", "", oldRefresh); got.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed refresh = %d, want 401 (%s)", got.Code, got.Body.String())
+	}
+}
+
+func TestRefreshAcceptsJSONTokenForAPIClients(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	session, _ := loginSession(t, r, "admin", "password123")
+	body, _ := json.Marshal(map[string]string{"refresh_token": session.RefreshToken})
+	w := doJSON(r, http.MethodPost, "/api/auth/refresh", string(body), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh with JSON token = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+}
+
+func TestStatusRestoresExpiredAccessSessionFromRefreshCookie(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	_, loginW := loginSession(t, r, "admin", "password123")
+	refreshCookie := findCookie(loginW, RefreshCookieName)
+	if refreshCookie == nil {
+		t.Fatal("login did not set a refresh cookie")
+	}
+
+	// No access cookie is sent, matching a browser reload after the access
+	// token expired. The public status probe restores through refresh.
+	w := doJSONCookies(r, http.MethodGet, "/api/auth/status", "", refreshCookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	var status struct {
+		User *struct {
+			Username string `json:"username"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.User == nil || status.User.Username != "admin" {
+		t.Fatalf("status did not restore user: %s", w.Body.String())
+	}
+	if findCookie(w, CookieName) == nil || findCookie(w, RefreshCookieName) == nil {
+		t.Fatalf("status did not mint replacement cookies: %+v", w.Result().Cookies())
+	}
+}
+
+func TestLogoutRevokesRefreshTokens(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	access, loginW := loginSession(t, r, "admin", "password123")
+	refreshCookie := findCookie(loginW, RefreshCookieName)
+	if refreshCookie == nil {
+		t.Fatal("login did not set a refresh cookie")
+	}
+	if got := doJSON(r, http.MethodPost, "/api/auth/logout", "", access.AccessToken); got.Code != http.StatusOK {
+		t.Fatalf("logout = %d, want 200", got.Code)
+	}
+	if got := doJSONCookies(r, http.MethodPost, "/api/auth/refresh", "", refreshCookie); got.Code != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout = %d, want 401", got.Code)
+	}
+}
+
+func TestExpiredRefreshTokenIsRejected(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	session, _ := loginSession(t, r, "admin", "password123")
+	if err := svc.db.RefreshToken.Update().
+		Where(refreshtoken.TokenHashEQ(refreshTokenHash(session.RefreshToken))).
+		SetExpiresAt(time.Now().Add(-time.Hour)).
+		Exec(t.Context()); err != nil {
+		t.Fatalf("expire refresh token: %v", err)
+	}
+	body, _ := json.Marshal(map[string]string{"refresh_token": session.RefreshToken})
+	if got := doJSON(r, http.MethodPost, "/api/auth/refresh", string(body), ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("expired refresh = %d, want 401", got.Code)
+	}
+}
+
+func TestRefreshTokenCannotAuthenticateAPIRequests(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	session, _ := loginSession(t, r, "admin", "password123")
+	if got := doJSON(r, http.MethodGet, "/api/bookshelf", "", session.RefreshToken); got.Code != http.StatusUnauthorized {
+		t.Fatalf("refresh token on protected route = %d, want 401", got.Code)
 	}
 }
 

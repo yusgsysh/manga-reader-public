@@ -184,6 +184,33 @@ var (
 			},
 		},
 	}
+	// RefreshTokenColumns holds the columns for the "refresh_token" table.
+	RefreshTokenColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID, SchemaType: map[string]string{"postgres": "bytea", "sqlite3": "blob"}},
+		{Name: "user_id", Type: field.TypeUUID, SchemaType: map[string]string{"postgres": "bytea", "sqlite3": "blob"}},
+		{Name: "token_hash", Type: field.TypeString, Unique: true},
+		{Name: "token_version", Type: field.TypeInt, Default: 0},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// RefreshTokenTable holds the schema information for the "refresh_token" table.
+	RefreshTokenTable = &schema.Table{
+		Name:       "refresh_token",
+		Columns:    RefreshTokenColumns,
+		PrimaryKey: []*schema.Column{RefreshTokenColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "refreshtoken_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{RefreshTokenColumns[1]},
+			},
+			{
+				Name:    "refreshtoken_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{RefreshTokenColumns[4]},
+			},
+		},
+	}
 	// SyncChangeColumns holds the columns for the "sync_change" table.
 	SyncChangeColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -340,6 +367,7 @@ var (
 		PasskeyTable,
 		PrefillJobTable,
 		ReadingProgressTable,
+		RefreshTokenTable,
 		SyncChangeTable,
 		SyncStateTable,
 		TagPreferenceTable,
@@ -368,6 +396,9 @@ func init() {
 	}
 	ReadingProgressTable.Annotation = &entsql.Annotation{
 		Table: "reading_progress",
+	}
+	RefreshTokenTable.Annotation = &entsql.Annotation{
+		Table: "refresh_token",
 	}
 	SyncChangeTable.Annotation = &entsql.Annotation{
 		Table: "sync_change",

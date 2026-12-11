@@ -12,6 +12,7 @@ import (
 	"manga-reader/internal/ent/passkey"
 	"manga-reader/internal/ent/prefilljob"
 	"manga-reader/internal/ent/readingprogress"
+	"manga-reader/internal/ent/refreshtoken"
 	"manga-reader/internal/ent/syncchange"
 	"manga-reader/internal/ent/syncstate"
 	"manga-reader/internal/ent/tagpreference"
@@ -91,6 +92,7 @@ func checkColumn(t, c string) error {
 			passkey.Table:         passkey.ValidColumn,
 			prefilljob.Table:      prefilljob.ValidColumn,
 			readingprogress.Table: readingprogress.ValidColumn,
+			refreshtoken.Table:    refreshtoken.ValidColumn,
 			syncchange.Table:      syncchange.ValidColumn,
 			syncstate.Table:       syncstate.ValidColumn,
 			tagpreference.Table:   tagpreference.ValidColumn,

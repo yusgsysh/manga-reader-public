@@ -16,9 +16,9 @@ import (
 // whole instance: a user is no longer scoped to a tenant.
 //
 // Passwords are stored as Argon2id PHC strings (never plaintext). TokenVersion
-// is embedded in every JWT as the "ver" claim; logout increments it so all
-// previously issued tokens are rejected by the middleware without keeping a
-// list of revoked token IDs.
+// is embedded in every access JWT as the "ver" claim and copied to refresh-token
+// rows; logout increments it and deletes those rows so previously issued
+// credentials are rejected without keeping a list of revoked access-token IDs.
 //
 // A user may also enable TOTP two-factor authentication. Its secret is stored
 // encrypted (Sensitive) and recovery codes are kept only as HMAC hashes.

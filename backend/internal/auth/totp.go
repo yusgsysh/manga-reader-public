@@ -531,19 +531,19 @@ func (s *Service) handleTOTPVerify(c *gin.Context) {
 		method = "recovery_code"
 	}
 
-	token, expires, err := s.tokens.issue(u.ID, u.Username, u.Role, u.TokenVersion)
+	tokens, err := s.issueSession(ctx, u)
 	if err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "login failed"})
 		return
 	}
-	s.setCookie(c, token, expires)
+	s.setSessionCookies(c, tokens)
 	slog.Info("user login",
 		"request_id", requestid.From(c),
 		"username", u.Username,
 		"result", "success",
 		"method", method,
 	)
-	httpx.JSON(c, http.StatusOK, s.sessionResponse(token, u))
+	httpx.JSON(c, http.StatusOK, s.sessionResponse(tokens, u))
 }
 
 // consumeRecoveryCode atomically verifies and removes one unused code.

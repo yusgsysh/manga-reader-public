@@ -50,8 +50,12 @@ type AuthConfig struct {
 	// the database.
 	JWTSecret string
 	JWTIssuer string
-	// JWTExpiresIn is embedded in exp/iat and returned as expires_in.
+	// JWTExpiresIn is the access-token lifetime embedded in exp/iat and
+	// returned as expires_in.
 	JWTExpiresIn time.Duration
+	// JWTRefreshExpiresIn is the lifetime of the opaque, rotating refresh
+	// token stored in the database and returned as refresh_expires_in.
+	JWTRefreshExpiresIn time.Duration
 	// AdminUsername / AdminPassword seed the first administrator. The
 	// password is hashed with Argon2id before it reaches the database.
 	AdminUsername string
@@ -89,6 +93,11 @@ type WebAuthnConfig struct {
 // response (expires_in).
 func (c AuthConfig) ExpiresInSeconds() int {
 	return int(c.JWTExpiresIn / time.Second)
+}
+
+// RefreshExpiresInSeconds is the refresh-token lifetime in whole seconds.
+func (c AuthConfig) RefreshExpiresInSeconds() int {
+	return int(c.JWTRefreshExpiresIn / time.Second)
 }
 
 // MetricsConfig controls the internal metrics/readiness surface. When Token
@@ -361,23 +370,28 @@ func loadAuth() (AuthConfig, error) {
 		return AuthConfig{}, fmt.Errorf("JWT_ISSUER must not be empty")
 	}
 
-	expires := time.Hour
+	expires := 15 * time.Minute
 	if raw := strings.TrimSpace(getEnv("JWT_EXPIRES_IN", "")); raw != "" {
-		parsed, err := time.ParseDuration(raw)
+		parsed, err := parseAuthDuration("JWT_EXPIRES_IN", raw)
 		if err != nil {
-			// Also accept a bare integer number of seconds (3600).
-			if seconds, convErr := strconv.Atoi(raw); convErr == nil {
-				parsed = time.Duration(seconds) * time.Second
-				err = nil
-			}
-		}
-		if err != nil {
-			return AuthConfig{}, fmt.Errorf("invalid JWT_EXPIRES_IN %q: use a duration such as 1h or 30m", raw)
+			return AuthConfig{}, err
 		}
 		if parsed < time.Minute || parsed > 30*24*time.Hour {
 			return AuthConfig{}, fmt.Errorf("JWT_EXPIRES_IN must be between 1m and 720h")
 		}
 		expires = parsed
+	}
+
+	refreshExpires := 30 * 24 * time.Hour
+	if raw := strings.TrimSpace(getEnv("JWT_REFRESH_EXPIRES_IN", "")); raw != "" {
+		parsed, err := parseAuthDuration("JWT_REFRESH_EXPIRES_IN", raw)
+		if err != nil {
+			return AuthConfig{}, err
+		}
+		if parsed < time.Hour || parsed > 365*24*time.Hour {
+			return AuthConfig{}, fmt.Errorf("JWT_REFRESH_EXPIRES_IN must be between 1h and 8760h")
+		}
+		refreshExpires = parsed
 	}
 
 	username := strings.TrimSpace(getEnv("ADMIN_USERNAME", "admin"))
@@ -392,13 +406,14 @@ func loadAuth() (AuthConfig, error) {
 
 	secureMode := strings.ToLower(strings.TrimSpace(getEnv("MANGA_READER_AUTH_COOKIE_SECURE", "auto")))
 	cfg := AuthConfig{
-		JWTSecret:     secret,
-		JWTIssuer:     issuer,
-		JWTExpiresIn:  expires,
-		AdminUsername: username,
-		AdminPassword: adminPassword,
-		WebAuthn:      webAuthn,
-		TOTPIssuer:    strings.TrimSpace(getEnv("MANGA_READER_TOTP_ISSUER", "Manga Reader")),
+		JWTSecret:           secret,
+		JWTIssuer:           issuer,
+		JWTExpiresIn:        expires,
+		JWTRefreshExpiresIn: refreshExpires,
+		AdminUsername:       username,
+		AdminPassword:       adminPassword,
+		WebAuthn:            webAuthn,
+		TOTPIssuer:          strings.TrimSpace(getEnv("MANGA_READER_TOTP_ISSUER", "Manga Reader")),
 	}
 	switch secureMode {
 	case "", "auto":
@@ -412,6 +427,21 @@ func loadAuth() (AuthConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+func parseAuthDuration(name, raw string) (time.Duration, error) {
+	parsed, err := time.ParseDuration(raw)
+	if err != nil {
+		// Also accept a bare integer number of seconds (3600).
+		if seconds, convErr := strconv.Atoi(raw); convErr == nil {
+			parsed = time.Duration(seconds) * time.Second
+			err = nil
+		}
+	}
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s %q: use a duration such as 1h or 30m", name, raw)
+	}
+	return parsed, nil
 }
 
 // loadWebAuthn reads the optional passkey relying-party settings. Empty values

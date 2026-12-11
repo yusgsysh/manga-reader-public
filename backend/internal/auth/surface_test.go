@@ -11,6 +11,7 @@ func TestPublicAPISurfaceIsExact(t *testing.T) {
 		"/api/auth/login",
 		"/api/auth/register",
 		"/api/auth/status",
+		"/api/auth/refresh",
 		"/api/auth/passkey/login/begin",
 		"/api/auth/passkey/login/finish",
 		"/api/auth/totp/verify",

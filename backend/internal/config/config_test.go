@@ -13,6 +13,7 @@ func setTestEnv(t *testing.T) {
 		"JWT_SECRET",
 		"JWT_ISSUER",
 		"JWT_EXPIRES_IN",
+		"JWT_REFRESH_EXPIRES_IN",
 		"ADMIN_USERNAME",
 		"ADMIN_PASSWORD",
 		"MANGA_READER_AUTH_COOKIE_SECURE",
@@ -65,6 +66,7 @@ func TestLoad_AuthConfig(t *testing.T) {
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_ISSUER", "test-issuer")
 	t.Setenv("JWT_EXPIRES_IN", "2h")
+	t.Setenv("JWT_REFRESH_EXPIRES_IN", "336h")
 	t.Setenv("ADMIN_USERNAME", "root")
 	t.Setenv("ADMIN_PASSWORD", "correct horse battery staple")
 	t.Setenv("MANGA_READER_AUTH_COOKIE_SECURE", "true")
@@ -82,6 +84,9 @@ func TestLoad_AuthConfig(t *testing.T) {
 	}
 	if cfg.Auth.ExpiresInSeconds() != 7200 {
 		t.Fatalf("expires = %d, want 7200", cfg.Auth.ExpiresInSeconds())
+	}
+	if cfg.Auth.RefreshExpiresInSeconds() != 14*24*60*60 {
+		t.Fatalf("refresh expires = %d, want %d", cfg.Auth.RefreshExpiresInSeconds(), 14*24*60*60)
 	}
 	if cfg.Auth.AdminUsername != "root" {
 		t.Fatalf("admin username = %q", cfg.Auth.AdminUsername)

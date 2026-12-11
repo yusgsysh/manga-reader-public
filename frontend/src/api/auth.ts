@@ -24,8 +24,10 @@ export interface AuthSession extends Omit<AuthStatus, "user"> {
 
 interface LoginSuccessResponse {
   access_token: string;
+  refresh_token: string;
   token_type: string;
   expires_in: number;
+  refresh_expires_in: number;
   user: UserPayload;
 }
 
@@ -84,11 +86,10 @@ function toAuthUser(response: UserPayload): AuthUser {
 /**
  * Resolves the complete auth state used by the SPA.
  *
- * The JWT is carried by an HttpOnly cookie after login, so a page refresh only
- * needs one probe: /api/auth/status reports both the first-run state and, when
- * the cookie is valid, the signed-in identity. Doing this in one request
- * shortens the boot spinner by a full round-trip; `user: null` simply means
- * "no session yet".
+ * Access and refresh tokens are carried by HttpOnly cookies after login, so a
+ * page refresh only needs one probe: /api/auth/status reports both the first-run
+ * state and, when the access cookie is expired, restores the identity through
+ * the refresh cookie. `user: null` simply means "no session yet".
  */
 export async function fetchAuthSession(): Promise<AuthSession> {
   const status = await fetchAuthStatus();
@@ -96,6 +97,13 @@ export async function fetchAuthSession(): Promise<AuthSession> {
     initialized: status.initialized,
     user: status.user ? toAuthUser(status.user) : null,
   };
+}
+
+/** Exchanges the HttpOnly refresh cookie for a new access token. */
+export async function refreshAuthSession(): Promise<AuthIdentity> {
+  const result = await apiPostJson<LoginSuccessResponse>("/api/auth/refresh");
+  setAccessToken(result.access_token);
+  return { user: toAuthUser(result.user) };
 }
 
 export async function login(

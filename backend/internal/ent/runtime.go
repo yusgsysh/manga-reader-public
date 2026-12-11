@@ -9,6 +9,7 @@ import (
 	"manga-reader/internal/ent/passkey"
 	"manga-reader/internal/ent/prefilljob"
 	"manga-reader/internal/ent/readingprogress"
+	"manga-reader/internal/ent/refreshtoken"
 	"manga-reader/internal/ent/schema"
 	"manga-reader/internal/ent/syncchange"
 	"manga-reader/internal/ent/syncstate"
@@ -277,6 +278,24 @@ func init() {
 	readingprogressDescID := readingprogressFields[0].Descriptor()
 	// readingprogress.DefaultID holds the default value on creation for the id field.
 	readingprogress.DefaultID = readingprogressDescID.Default.(func() ident.UUID)
+	refreshtokenFields := schema.RefreshToken{}.Fields()
+	_ = refreshtokenFields
+	// refreshtokenDescTokenHash is the schema descriptor for token_hash field.
+	refreshtokenDescTokenHash := refreshtokenFields[2].Descriptor()
+	// refreshtoken.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
+	refreshtoken.TokenHashValidator = refreshtokenDescTokenHash.Validators[0].(func(string) error)
+	// refreshtokenDescTokenVersion is the schema descriptor for token_version field.
+	refreshtokenDescTokenVersion := refreshtokenFields[3].Descriptor()
+	// refreshtoken.DefaultTokenVersion holds the default value on creation for the token_version field.
+	refreshtoken.DefaultTokenVersion = refreshtokenDescTokenVersion.Default.(int)
+	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
+	refreshtokenDescCreatedAt := refreshtokenFields[5].Descriptor()
+	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
+	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
+	// refreshtokenDescID is the schema descriptor for id field.
+	refreshtokenDescID := refreshtokenFields[0].Descriptor()
+	// refreshtoken.DefaultID holds the default value on creation for the id field.
+	refreshtoken.DefaultID = refreshtokenDescID.Default.(func() ident.UUID)
 	syncchangeFields := schema.SyncChange{}.Fields()
 	_ = syncchangeFields
 	// syncchangeDescUserID is the schema descriptor for user_id field.

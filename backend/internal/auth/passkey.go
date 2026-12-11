@@ -457,19 +457,19 @@ func (s *Service) handlePasskeyLoginFinish(c *gin.Context) {
 		)
 	}
 
-	token, expires, err := s.tokens.issue(account.ID, account.Username, account.Role, account.TokenVersion)
+	tokens, err := s.issueSession(ctx, account)
 	if err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "login failed"})
 		return
 	}
-	s.setCookie(c, token, expires)
+	s.setSessionCookies(c, tokens)
 	slog.Info("user login",
 		"request_id", requestid.From(c),
 		"username", account.Username,
 		"result", "success",
 		"method", "passkey",
 	)
-	httpx.JSON(c, http.StatusOK, s.sessionResponse(token, account))
+	httpx.JSON(c, http.StatusOK, s.sessionResponse(tokens, account))
 }
 
 // loadPasskeyUser loads one account and its credential records. A record that

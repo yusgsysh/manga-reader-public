@@ -12,7 +12,7 @@ Credentials are intentionally separate:
 
 | Surface | Credential |
 |---|---|
-| User API (login, bookshelf, progress, prefill, settings) | user JWT / HttpOnly cookie |
+| User API (login, bookshelf, progress, prefill, settings) | user access JWT / HttpOnly access + refresh cookies |
 | Sync peer API (`/api/sync/push`, `/api/sync/events`) | user-level sync key |
 | `/metrics` | loopback, or `MANGA_READER_METRICS_TOKEN` |
 | `/healthz`, `/readyz` | none; minimal status only |
