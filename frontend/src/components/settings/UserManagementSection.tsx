@@ -10,6 +10,7 @@ import {
   updateUser,
   type AdminUser,
   type UserRole,
+  type UserStatus,
 } from "../../api/admin";
 import { ErrorState } from "../common/ErrorState";
 import { Section, useToast } from "../ui";
@@ -29,26 +30,65 @@ function UserRow({ user }: { user: AdminUser }) {
   const [resetOpen, setResetOpen] = useState(false);
   const [password, setPassword] = useState("");
 
+  type UsersCache = { users: AdminUser[] };
+
+  const patchUser = (patch: Partial<AdminUser>) => {
+    queryClient.setQueryData<UsersCache>(QUERY_KEY, (old) =>
+      old
+        ? {
+            ...old,
+            users: old.users.map((entry) =>
+              entry.id === user.id ? { ...entry, ...patch } : entry,
+            ),
+          }
+        : old,
+    );
+  };
+
   const toggle = useMutation({
-    mutationFn: () =>
-      setUserStatus(user.id, user.status === "active" ? "disabled" : "active"),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    mutationFn: (status: UserStatus) => setUserStatus(user.id, status),
+    onMutate: async (status) => {
+      await queryClient.cancelQueries({ queryKey: QUERY_KEY });
+      const previous = queryClient.getQueryData<UsersCache>(QUERY_KEY);
+      patchUser({ status });
+      return { previous };
+    },
+    onSuccess: (updated) => {
+      patchUser(updated);
       toast.success("用户状态已更新");
     },
-    onError: (error) => toast.error("更新用户状态失败", error),
+    onError: (error, _status, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(QUERY_KEY, context.previous);
+      }
+      toast.error("更新用户状态失败", error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
   });
 
   const roleMutation = useMutation({
-    mutationFn: () =>
-      updateUser(user.id, {
-        role: user.role === "admin" ? "user" : "admin",
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    mutationFn: (role: UserRole) => updateUser(user.id, { role }),
+    onMutate: async (role) => {
+      await queryClient.cancelQueries({ queryKey: QUERY_KEY });
+      const previous = queryClient.getQueryData<UsersCache>(QUERY_KEY);
+      patchUser({ role });
+      return { previous };
+    },
+    onSuccess: (updated) => {
+      patchUser(updated);
       toast.success("用户角色已更新");
     },
-    onError: (error) => toast.error("更新用户角色失败", error),
+    onError: (error, _role, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(QUERY_KEY, context.previous);
+      }
+      toast.error("更新用户角色失败", error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
   });
 
   const reset = useMutation({
@@ -102,7 +142,9 @@ function UserRow({ user }: { user: AdminUser }) {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => roleMutation.mutate()}
+            onClick={() =>
+              roleMutation.mutate(user.role === "admin" ? "user" : "admin")
+            }
             disabled={roleMutation.isPending}
           >
             {user.role === "admin" ? "降为普通用户" : "设为管理员"}
@@ -118,7 +160,9 @@ function UserRow({ user }: { user: AdminUser }) {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => toggle.mutate()}
+            onClick={() =>
+              toggle.mutate(user.status === "active" ? "disabled" : "active")
+            }
             disabled={toggle.isPending || isSelf}
           >
             <Power className="mr-1 size-3.5" />

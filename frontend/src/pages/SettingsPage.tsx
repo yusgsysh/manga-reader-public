@@ -527,6 +527,17 @@ function DevToolsSection() {
 
   const mutation = useMutation({
     mutationFn: (down: boolean) => setUpstreamDown(down),
+    onMutate: async (down) => {
+      await queryClient.cancelQueries({ queryKey: ["dev-upstream-down"] });
+      const previous = queryClient.getQueryData<{ down: boolean }>([
+        "dev-upstream-down",
+      ]);
+      queryClient.setQueryData<{ down: boolean }>(
+        ["dev-upstream-down"],
+        (old) => (old ? { ...old, down } : { down }),
+      );
+      return { previous };
+    },
     onSuccess: (data) => {
       queryClient.setQueryData(["dev-upstream-down"], data);
       toast.show({
@@ -534,7 +545,19 @@ function DevToolsSection() {
         variant: data.down ? "info" : "success",
       });
     },
-    onError: (error) => {
+    onError: (
+      error,
+      _down,
+      context: { previous?: { down: boolean } } | undefined,
+    ) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(["dev-upstream-down"], context.previous);
+      } else {
+        queryClient.removeQueries({
+          queryKey: ["dev-upstream-down"],
+          exact: true,
+        });
+      }
       toast.error("切换失败", error);
     },
   });

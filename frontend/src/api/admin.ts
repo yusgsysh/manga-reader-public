@@ -7,7 +7,7 @@ import {
   encodePathSegment,
 } from "./client";
 
-type UserStatus = "active" | "disabled";
+export type UserStatus = "active" | "disabled";
 export type UserRole = "admin" | "user";
 
 export interface AdminUser {

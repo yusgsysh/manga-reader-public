@@ -144,7 +144,11 @@ export function GalleryDetailPage() {
 
   const handleToggle = () => {
     if (inShelf) {
-      remove.mutate();
+      remove.mutate(undefined, {
+        onError: (error) => {
+          toast.error("移出书架失败", error);
+        },
+      });
       return;
     }
 
@@ -363,16 +367,13 @@ export function GalleryDetailPage() {
                 variant={inShelf ? "secondary" : "outline"}
                 onClick={handleToggle}
                 disabled={togglePending}
+                aria-busy={togglePending}
                 aria-label={inShelf ? "从书架移除" : "加入书架"}
               >
-                {togglePending ? (
-                  <CircleNotch className="mr-1.5 size-4 animate-spin" />
-                ) : (
-                  <BookmarkSimple
-                    className="mr-1.5 size-4"
-                    weight={inShelf ? "fill" : "regular"}
-                  />
-                )}
+                <BookmarkSimple
+                  className="mr-1.5 size-4"
+                  weight={inShelf ? "fill" : "regular"}
+                />
 
                 {inShelf ? "已收藏" : "收藏"}
               </Button>
