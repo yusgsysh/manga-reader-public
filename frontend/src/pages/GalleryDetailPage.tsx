@@ -121,6 +121,12 @@ export function GalleryDetailPage() {
 
   useDocumentTitle(gallery?.title);
 
+  if (!Number.isFinite(id)) {
+    return (
+      <ErrorState message="无效的 Gallery 地址" onRetry={goBack} />
+    );
+  }
+
   if (isLoading) {
     return <DetailSkeleton />;
   }

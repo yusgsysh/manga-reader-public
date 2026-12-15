@@ -84,6 +84,7 @@ func DisplayPrefix(plaintext string) string {
 // field comes from the key row and its user, never from request parameters.
 type Identity struct {
 	UserID ident.UUID
+	Role   string
 	Name   string
 	Scopes []string
 	KeyID  ident.UUID
@@ -163,6 +164,7 @@ func (s *Service) Middleware(requiredScopes ...string) gin.HandlerFunc {
 
 		identity := Identity{
 			UserID: matched.UserID,
+			Role:   u.Role,
 			Name:   u.Username,
 			// A sync key is a full sync credential for its account.
 			Scopes: []string{ScopeSyncWrite, ScopeSyncEvent},

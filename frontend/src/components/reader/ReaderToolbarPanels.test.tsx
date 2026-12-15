@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { ReaderPageList } from "./ReaderToolbarPanels";
 
 describe("ReaderPageList", () => {
@@ -38,5 +38,28 @@ describe("ReaderPageList", () => {
     for (const shimmer of shimmers) {
       expect(shimmer.tagName).toBe("DIV");
     }
+  });
+
+  it("bounds very long page lists to a movable window", () => {
+    const { container, getByText, getByRole } = render(
+      <ReaderPageList
+        id={1}
+        token="tok"
+        total={250}
+        currentPage={0}
+        onGoToPage={() => {}}
+      />,
+    );
+    expect(container.querySelectorAll(".reader-page-list-item")).toHaveLength(
+      100,
+    );
+    expect(getByText("1–100 / 250")).toBeTruthy();
+
+    fireEvent.click(getByText("下一组"));
+    expect(container.querySelectorAll(".reader-page-list-item")).toHaveLength(
+      100,
+    );
+    expect(getByText("101–200 / 250")).toBeTruthy();
+    expect(getByRole("button", { name: "第 101 页" })).toBeTruthy();
   });
 });

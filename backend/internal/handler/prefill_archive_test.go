@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"manga-reader/internal/database"
+	"manga-reader/internal/ent"
 	"manga-reader/internal/storage"
 )
 
@@ -282,6 +283,29 @@ func TestPrefillArchive_PresignRedirect(t *testing.T) {
 	}
 	if after := up.count(); after != before {
 		t.Errorf("presign redirect hit upstream: %d -> %d", before, after)
+	}
+}
+
+// Bulk cleanup must also delete the stored ZIP objects, not leave permanent
+// orphans in the object store after deleting their rows.
+func TestPrefillCleanupDeletesArchiveObjects(t *testing.T) {
+	up := &prefillUpstream{}
+	arch := newMockArchiveStorage()
+	r, server := newArchiveTestServer(t, up, nil, arch, false)
+	const key = "archive/old-job.zip"
+	if _, err := arch.Upload(t.Context(), key, strings.NewReader("zip-bytes"), 9, "application/zip"); err != nil {
+		t.Fatalf("seed archive object: %v", err)
+	}
+	insertPrefillJob(t, server.DB.Client, prefillStatusCompleted, pageURLs("cl-archive"), func(c *ent.PrefillJobCreate) {
+		c.SetFinishedAt(time.Now().AddDate(0, 0, -40)).SetArchiveKey(key).SetArchiveSize(9)
+	})
+
+	code, body := doJSON(t, r, http.MethodPost, "/api/prefill/cleanup?days=30", nil)
+	if code != http.StatusOK {
+		t.Fatalf("cleanup status = %d, body: %s", code, body)
+	}
+	if _, err := arch.Head(t.Context(), key); err == nil {
+		t.Fatal("archive object survived prefill cleanup")
 	}
 }
 

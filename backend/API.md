@@ -59,7 +59,7 @@ Search / Homepage / Watched 支持上游 ExHentai 的 Jump/Seek 定位，通过�
 
 `prev` / `next` 为相邻页的游标 id（空字符串表示没有相邻页）；`min_date` / `max_date` 是可定位的日期范围；`range_min` / `range_max` / `range_span` 描述上游日期滑块的当前位置与刻度。无导航栏的列表（如空的 Watched、Popular）返回零值。
 
-> Popular 不支持 Jump/Seek，请求中的 `seek` / `jump` 不会生效，`nav` 始终为零值。
+> Popular 的 UI 不提供 Jump/Seek 控件；后端仍接受这两个参数并原样转发，响应中的 `nav` 来自上游页面（无导航栏时为零值）。
 
 ## Common Response Types
 
@@ -124,7 +124,7 @@ Every other `/api/*` route requires a valid user JWT: search, galleries, image p
 
 Every private row carries `user_id`: `bookshelf`, `reading_progress`, `prefill_job`, `tag_preference`, `tag_sync_baseline`, `sync_change`, `user_setting`, `passkey`, `refresh_token`. Every query/create/update/delete takes the user ID from the verified JWT and includes it in the predicate. `user_id` in a path, query, header or body is ignored.
 
-`gallery_cache` and public image/thumbnail caches remain instance-wide because they are upstream metadata rather than user data.
+`gallery_cache` and the shared image/thumbnail object stores remain instance-wide because they are upstream metadata rather than user data.
 
 ### JWT claims
 
@@ -320,7 +320,7 @@ Cookie responses contain only a non-secret summary:
 - `/api/sync/config` and `/api/sync/status` are instance-wide: administrator JWT required.
 - `/api/dev/*` is administrator-only (and only registered when `MANGA_READER_DEV_TOOLS=true`).
 - `/metrics` accepts the dedicated `MANGA_READER_METRICS_TOKEN`; with no token configured it is loopback-only. User JWTs and sync keys are always rejected.
-- Sync endpoints (`/api/sync/push`, `/api/sync/events`) accept only user sync keys.
+- Sync endpoints (`/api/sync/push`, `/api/sync/events`) accept only user sync keys. User keys scope private rows to their account; only an administrator's sync key may write shared `gallery_cache` rows or prune the shared outbox stream, ordinary keys have such changes skipped.
 
 ---
 
@@ -464,7 +464,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 }
 ```
 
-> 在线成功后会把结果写入 `gallery_cache`（见文末「离线缓存」）。本接口不返回缓存回退，回退由前端调用 `/api/gallery-cache/*` 完成。
+> 在线接口只请求上游，不读写 `gallery_cache`；本接口不返回缓存回退，回退由前端调用 `/api/gallery-cache/*` 完成。
 
 ---
 
@@ -508,7 +508,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 ```
 
 > 完整的页面 URL 列表请使用 `/pages` 接口（见第 4 节）。`details` 只抓取 gallery 首页，单次上游请求即可返回。
-> 在线成功后会把结果写入 `gallery_cache`；本接口不做缓存回退。
+> 在线接口只请求上游，不读写 `gallery_cache`；本接口不做缓存回退。
 
 ---
 
@@ -642,7 +642,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 - 成功: 原始图片数据 (`Content-Type: image/jpeg` / `image/png` / `image/webp` / `image/gif`)
 - 流式转发: 上游响应边读边推给客户端，不在内存中缓存整图（开头 512 字节探测成功后即开始转发，兼容性与 NL 重试语义不变）
 - NL 重试: 初次下载失败时自动重试最多 2 次
-- Headers: `Cache-Control: public, max-age=3600`
+- Headers: `Cache-Control: private, max-age=3600`
 
 **Error Response:**
 
@@ -671,7 +671,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 
 - 成功: 原始图片数据，按源站实际 `Content-Type` 返回，不强制转换
 - 失败时自动重试最多 2 次
-- Headers: `Cache-Control: public, max-age=3600`
+- Headers: `Cache-Control: private, max-age=3600`
 
 **URL 安全限制:** 仅允许 `https://`，主机白名单 `s.exhentai.org`、`ehgt.org`、`ul.e-hentai.org`；阻止内网地址。
 
@@ -701,7 +701,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 
 **Response (200):**
 
-- `Content-Type: image/webp`，`Cache-Control: public, max-age=3600`
+- `Content-Type: image/webp`，`Cache-Control: private, max-age=3600`
 - 裁剪后会去掉四周完全透明的内边距（源站把页面缩略图居中放入精灵图单元，留有透明边），返回的图片尺寸因此可能小于请求的 `w`/`h`，避免显示时出现白边。
 
 **URL 安全限制（直接裁剪）:** 仅允许 `https`，主机后缀白名单 `hath.network`、`e-hentai.org`、`exhentai.org`、`ehgt.org`；阻止内网地址。
@@ -854,7 +854,7 @@ https://exhentai.org/?f_search=o%3A3d%24&advsearch=1&f_sto=on&f_spf=10&f_spt=200
 **Headers:**
 
 ```
-Cache-Control: public, max-age=31536000, immutable
+Cache-Control: private, max-age=31536000, immutable
 ```
 
 **MinIO Cache:**
@@ -899,7 +899,7 @@ Cache-Control: public, max-age=31536000, immutable
 **Headers:**
 
 ```
-Cache-Control: public, max-age=31536000, immutable
+Cache-Control: private, max-age=31536000, immutable
 ```
 
 **MinIO Cache:**
@@ -944,7 +944,7 @@ Cache-Control: public, max-age=31536000, immutable
 **Headers:**
 
 ```
-Cache-Control: public, max-age=31536000, immutable
+Cache-Control: private, max-age=31536000, immutable
 ```
 
 **Error Responses:**

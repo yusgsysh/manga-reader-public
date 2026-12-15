@@ -4,6 +4,7 @@ import {
   apiPatchJson,
   apiPostJson,
   apiPut,
+  encodePathSegment,
 } from "./client";
 
 type UserStatus = "active" | "disabled";
@@ -45,16 +46,16 @@ export function updateUser(
   id: string,
   input: UpdateUserInput,
 ): Promise<AdminUser> {
-  return apiPut<AdminUser>(`/api/admin/users/${id}`, input);
+  return apiPut<AdminUser>(`/api/admin/users/${encodePathSegment(id)}`, input);
 }
 
 export function setUserStatus(
   id: string,
   status: UserStatus,
 ): Promise<AdminUser> {
-  return apiPatchJson<AdminUser>(`/api/admin/users/${id}/status`, { status });
+  return apiPatchJson<AdminUser>(`/api/admin/users/${encodePathSegment(id)}/status`, { status });
 }
 
 export function deleteUser(id: string): Promise<{ deleted: boolean }> {
-  return apiDelete<{ deleted: boolean }>(`/api/admin/users/${id}`);
+  return apiDelete<{ deleted: boolean }>(`/api/admin/users/${encodePathSegment(id)}`);
 }

@@ -1,4 +1,4 @@
-import { buildApiUrl, fetchChecked, apiGet } from "./client";
+import { buildApiUrl, fetchChecked, apiGet, encodePathSegment } from "./client";
 import type {
   GalleryDetail,
   GalleryListFilters,
@@ -71,7 +71,7 @@ export function fetchPopular(page: number): Promise<GalleryListResponse> {
 }
 
 export function fetchGallery(id: number, token: string): Promise<Gallery> {
-  return apiGet<Gallery>(`/api/gallery/${id}/${token}`);
+  return apiGet<Gallery>(`/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}`);
 }
 
 // fetchGalleryPages reads the streaming NDJSON page list from the online
@@ -83,7 +83,7 @@ export function fetchGalleryPages(
   signal?: AbortSignal,
 ): Promise<GalleryPagesResponse> {
   return readGalleryPagesStream(
-    buildApiUrl(`/api/gallery/${id}/${token}/pages`),
+    buildApiUrl(`/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}/pages`),
     id,
     token,
     onPage,
@@ -238,7 +238,7 @@ export function fetchGalleryDetail(
   id: number,
   token: string,
 ): Promise<GalleryDetail> {
-  return apiGet<GalleryDetail>(`/api/gallery/${id}/${token}/details`);
+  return apiGet<GalleryDetail>(`/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}/details`);
 }
 
 // Torrent endpoints are live-only: the backend scrapes upstream and proxies the
@@ -248,7 +248,7 @@ export function fetchGalleryTorrents(
   token: string,
 ): Promise<{ torrents: GalleryTorrent[] }> {
   return apiGet<{ torrents: GalleryTorrent[] }>(
-    `/api/gallery/${id}/${token}/torrents`,
+    `/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}/torrents`,
   );
 }
 
@@ -258,7 +258,7 @@ export function fetchGalleryTorrentInfo(
   gtid: string,
 ): Promise<GalleryTorrentInfo> {
   return apiGet<GalleryTorrentInfo>(
-    `/api/gallery/${id}/${token}/torrents/${gtid}/info`,
+    `/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}/torrents/${encodePathSegment(gtid)}/info`,
   );
 }
 
@@ -268,7 +268,7 @@ export function galleryTorrentDownloadUrl(
   gtid: string,
   variant: "redistributable" | "personalized" = "redistributable",
 ): string {
-  return buildApiUrl(`/api/gallery/${id}/${token}/torrents/${gtid}/download`, {
+  return buildApiUrl(`/api/gallery/${encodePathSegment(id)}/${encodePathSegment(token)}/torrents/${encodePathSegment(gtid)}/download`, {
     variant,
   });
 }
@@ -280,14 +280,14 @@ export function fetchGalleryCached(
   id: number,
   token: string,
 ): Promise<Gallery> {
-  return apiGet<Gallery>(`/api/gallery-cache/${id}/${token}`);
+  return apiGet<Gallery>(`/api/gallery-cache/${encodePathSegment(id)}/${encodePathSegment(token)}`);
 }
 
 export function fetchGalleryDetailCached(
   id: number,
   token: string,
 ): Promise<GalleryDetail> {
-  return apiGet<GalleryDetail>(`/api/gallery-cache/${id}/${token}/details`);
+  return apiGet<GalleryDetail>(`/api/gallery-cache/${encodePathSegment(id)}/${encodePathSegment(token)}/details`);
 }
 
 // The cached /pages endpoint streams the same NDJSON format as the online one:
@@ -299,7 +299,7 @@ export function fetchGalleryPagesCached(
   signal?: AbortSignal,
 ): Promise<GalleryPagesResponse> {
   return readGalleryPagesStream(
-    buildApiUrl(`/api/gallery-cache/${id}/${token}/pages`),
+    buildApiUrl(`/api/gallery-cache/${encodePathSegment(id)}/${encodePathSegment(token)}/pages`),
     id,
     token,
     onPage,

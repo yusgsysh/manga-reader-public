@@ -199,6 +199,20 @@ describe("LoginPage", () => {
     expect(await screen.findByText("home-marker")).toBeTruthy();
   });
 
+  it("rejects backslash-normalized external return paths", async () => {
+    const login = vi.fn().mockResolvedValue({ mfaRequired: false });
+    renderLogin(authValue({ login }), {
+      pathname: "/login",
+      state: { from: "/\\evil.example/steal" },
+    });
+
+    await userEvent.type(screen.getByLabelText("用户名"), "alice");
+    await userEvent.type(screen.getByLabelText("密码"), "secret-pass");
+    await userEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    expect(await screen.findByText("home-marker")).toBeTruthy();
+  });
+
   it("explains invalid credentials and rate limiting", async () => {
     const login = vi
       .fn()

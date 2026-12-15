@@ -25,9 +25,10 @@ import { formatRelativeTime } from "../lib/time";
 import { EmptyState } from "../components/common/EmptyState";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { ErrorState } from "../components/common/ErrorState";
-import { PageHeader, Section } from "../components/ui";
+import { PageHeader, Section, useToast } from "../components/ui";
 import type { PrefillJob, PrefillStatus } from "../types/prefill";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { useLastListRoute } from "../hooks/useLastListRoute";
 
 function statusBadgeVariant(
   status: PrefillStatus,
@@ -195,7 +196,9 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
 }
 
 export function DownloadManagerPage() {
+  useLastListRoute("/downloads");
   useDocumentTitle("下载管理");
+  const toast = useToast();
   const { data, isLoading, error, refetch } = usePrefillJobs();
   const cleanup = useCleanupPrefillJobs();
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -226,7 +229,7 @@ export function DownloadManagerPage() {
         anchor.remove();
       })
       .catch((err) => {
-        console.error("Download failed:", err);
+        toast.error("下载失败", err);
       })
       .finally(() => {
         setZippingIds((prev) => {

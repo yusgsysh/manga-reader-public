@@ -178,6 +178,39 @@ func resetFetchCacheForTest() {
 	fetchCacheMu.Unlock()
 }
 
+// Production clients carry a stable counter identity instead of the pointer,
+// and releasing a client drops only its own cached entries and retry gate.
+func TestClientIdentityPersistsAcrossPointerReuseAndReleaseScopes(t *testing.T) {
+	resetFetchCacheForTest()
+	t.Cleanup(resetFetchCacheForTest)
+	resetHealGate(t)
+
+	first := newHTTPClient(nil)
+	second := newHTTPClient(nil)
+	if firstID, secondID := clientCacheID(first), clientCacheID(second); firstID == secondID {
+		t.Fatalf("two clients share cache identity %q", firstID)
+	}
+	key1 := fetchCacheKey(first, "GET", "https://exhentai.org/g/1/a/")
+	key2 := fetchCacheKey(second, "GET", "https://exhentai.org/g/1/a/")
+	if key1 == key2 {
+		t.Fatalf("distinct clients share fetch cache key %q", key1)
+	}
+	setFetchEntry(key1, []byte("first-user"))
+	setFetchEntry(key2, []byte("second-user"))
+	healGateFor(first).record(false)
+
+	ReleaseClient(first)
+	if _, ok := getFetchEntry(key1); ok {
+		t.Fatal("released client's fetch cache entry survived")
+	}
+	if got, ok := getFetchEntry(key2); !ok || string(got.([]byte)) != "second-user" {
+		t.Fatalf("other client cache entry = %v/%v, want preserved", got, ok)
+	}
+	if _, ok := healGates.Load(clientCacheID(first)); ok {
+		t.Fatal("released client's heal gate survived")
+	}
+}
+
 func TestFetchCacheByteBudget(t *testing.T) {
 	prev := fetchCacheMaxBytes
 	fetchCacheMaxBytes = 1024

@@ -2,13 +2,15 @@ import { Suspense } from "react";
 import { createBrowserRouter } from "react-router";
 import { AppLayout } from "../components/layout/AppLayout";
 import { RequireAuth } from "../components/auth/RequireAuth";
+import { RouteErrorPage } from "../pages/RouteErrorPage";
 import {
   BookshelfPage,
   DownloadManagerPage,
-  GalleryDetailPage,
+  GalleryDetailRoute,
   HomePage,
   LazyPage,
   LoginPage,
+  NotFoundPage,
   PopularPage,
   ReaderLoading,
   ReaderRoute,
@@ -22,6 +24,7 @@ import {
 export const router = createBrowserRouter([
   {
     path: "/login",
+    errorElement: <RouteErrorPage />,
     element: (
       <LazyPage>
         <LoginPage />
@@ -30,6 +33,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "/setup",
+    errorElement: <RouteErrorPage />,
     element: (
       <LazyPage>
         <SetupPage />
@@ -38,6 +42,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "/",
+    errorElement: <RouteErrorPage />,
     element: (
       <RequireAuth>
         <AppLayout />
@@ -54,11 +59,13 @@ export const router = createBrowserRouter([
       { path: "recently-read", element: <RecentlyReadPage /> },
       { path: "downloads", element: <DownloadManagerPage /> },
       { path: "settings", element: <SettingsPage /> },
-      { path: "gallery/:id/:token", element: <GalleryDetailPage /> },
+      { path: "gallery/:id/:token", element: <GalleryDetailRoute /> },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
   {
     path: "/reader/:id/:token",
+    errorElement: <RouteErrorPage />,
     element: (
       <RequireAuth>
         <Suspense fallback={<ReaderLoading />}>

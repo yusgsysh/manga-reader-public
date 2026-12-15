@@ -106,6 +106,96 @@ func TestUserSyncKeyScopesExchange(t *testing.T) {
 	}
 }
 
+// A non-admin sync key must not mutate the shared gallery_cache even though
+// the protocol returns shared cache rows to every account.
+func TestNonAdminPushRejectsGalleryCacheChanges(t *testing.T) {
+	serverClient := newTestClient(t)
+	owner := seedUser(t, serverClient, "regular-owner")
+	svc := NewService(serverClient, Options{
+		HostEnabled: true,
+		KeyAuth: func(_ ...string) gin.HandlerFunc {
+			return func(c *gin.Context) {
+				synckey.WithGin(c, synckey.Identity{
+					UserID: owner,
+					Role:   config.RoleUser,
+					Scopes: []string{synckey.ScopeSyncWrite, synckey.ScopeSyncEvent},
+				})
+				c.Next()
+			}
+		},
+	})
+	router := newTestRouter(svc)
+
+	now := time.Now().UTC()
+	change := Change{
+		Entity: EntityGalleryCache, GalleryID: 77, Token: "shared", Op: OpUpsert,
+		Row: &Row{CreatedAt: now, UpdatedAt: now, Title: "tampered"},
+	}
+	w, resp := doPush(t, router, "ignored", PushRequest{Changes: []Change{change}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("push status = %d, body %s", w.Code, w.Body.String())
+	}
+	if resp.Applied != 0 || resp.Skipped != 1 {
+		t.Fatalf("applied/skipped = %d/%d, want 0/1", resp.Applied, resp.Skipped)
+	}
+	if row := getGalleryCacheRow(t, serverClient, 77, "shared"); row != nil {
+		t.Fatalf("non-admin push wrote shared cache row: %+v", row)
+	}
+}
+
+// A user-scoped push must not prune shared gallery_cache tombstones that other
+// accounts' peers have not pulled yet.
+func TestNonAdminPushDoesNotPruneSharedOutbox(t *testing.T) {
+	serverClient := newTestClient(t)
+	owner := seedUser(t, serverClient, "regular-owner")
+	svc := NewService(serverClient, Options{
+		HostEnabled: true,
+		KeyAuth: func(_ ...string) gin.HandlerFunc {
+			return func(c *gin.Context) {
+				synckey.WithGin(c, synckey.Identity{
+					UserID: owner,
+					Role:   config.RoleUser,
+					Scopes: []string{synckey.ScopeSyncWrite, synckey.ScopeSyncEvent},
+				})
+				c.Next()
+			}
+		},
+	})
+	router := newTestRouter(svc)
+	now := time.Now().UTC()
+	seedGalleryCacheRow(t, serverClient, 9, "shared", now)
+	if err := svc.RecordUpsert(t.Context(), ident.Nil(), EntityGalleryCache, 9, "shared"); err != nil {
+		t.Fatalf("record shared: %v", err)
+	}
+	seedProgressFor(t, serverClient, owner, 1, "mine", 2, now)
+	if err := svc.RecordUpsert(t.Context(), owner, EntityReadingProgress, 1, "mine"); err != nil {
+		t.Fatalf("record owner: %v", err)
+	}
+
+	w, _ := doPush(t, router, "ignored", PushRequest{Cursor: 2})
+	if w.Code != http.StatusOK {
+		t.Fatalf("push status = %d, body %s", w.Code, w.Body.String())
+	}
+	shared, err := serverClient.SyncChange.Query().
+		Where(syncchange.UserIDEQ(ident.Nil())).
+		Count(t.Context())
+	if err != nil {
+		t.Fatalf("count shared outbox: %v", err)
+	}
+	if shared != 1 {
+		t.Fatalf("shared outbox entries = %d, want 1 (must not be pruned by user key)", shared)
+	}
+	own, err := serverClient.SyncChange.Query().
+		Where(syncchange.UserIDEQ(owner)).
+		Count(t.Context())
+	if err != nil {
+		t.Fatalf("count owner outbox: %v", err)
+	}
+	if own != 0 {
+		t.Fatalf("owner outbox entries = %d, want 0 (own acknowledged entries pruned)", own)
+	}
+}
+
 func TestUserSyncKeyEndpoints(t *testing.T) {
 	client := newTestClient(t)
 	owner := seedUser(t, client, "admin")

@@ -18,8 +18,26 @@ import {
 
 const STORAGE_KEY = "manga-reader-theme";
 
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // Storage can be disabled (privacy mode, blocked cookies); theme state
+    // still works for this page load, it just cannot persist.
+  }
+}
+
 function getInitialMode(): ThemeMode {
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = readStorage(STORAGE_KEY);
   if (stored === "light" || stored === "dark" || stored === "system") {
     return stored;
   }
@@ -28,7 +46,7 @@ function getInitialMode(): ThemeMode {
 }
 
 function getInitialAccent(): string | null {
-  const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+  const stored = readStorage(ACCENT_STORAGE_KEY);
   return stored && isValidHexColor(stored) ? normalizeAccent(stored) : null;
 }
 
@@ -51,7 +69,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-mode", resolvedMode);
-    localStorage.setItem(STORAGE_KEY, mode);
+    writeStorage(STORAGE_KEY, mode);
   }, [mode, resolvedMode]);
 
   // Apply the accent override on the root element. Every accent (including the
@@ -87,8 +105,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (accent) localStorage.setItem(ACCENT_STORAGE_KEY, accent);
-    else localStorage.removeItem(ACCENT_STORAGE_KEY);
+    writeStorage(ACCENT_STORAGE_KEY, accent);
   }, [accent]);
 
   const value = useMemo(

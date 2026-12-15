@@ -221,7 +221,11 @@ func (s *Service) Middleware() gin.HandlerFunc {
 
 		principal, err := s.authenticate(c)
 		if err != nil {
-			s.clearCookie(c)
+			// An expired or stale access credential only invalidates the access
+			// cookie. The refresh cookie is a separate, longer-lived credential:
+			// clearing it here would end a perfectly refreshable session on every
+			// access-token expiry (and on cookie-authenticated asset requests).
+			s.clearAccessCookie(c)
 			httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}
@@ -362,8 +366,8 @@ func (s *Service) handleStatus(c *gin.Context) {
 	}
 
 	// A missing, stale or revoked token just means "signed out"; the protected
-	// routes still reject it and clear the cookie. Never fail the probe here:
-	// boot must be able to tell "signed out" apart from "server error".
+	// routes still reject it and clear only the access cookie. Never fail the
+	// probe here: boot must be able to tell "signed out" apart from "server error".
 	var user any
 	if principal, err := s.authenticate(c); err == nil {
 		user = userJSON(principal.ID, principal.Username, principal.Role)
@@ -375,6 +379,8 @@ func (s *Service) handleStatus(c *gin.Context) {
 			s.setSessionCookies(c, tokens)
 			user = userJSON(tokens.user.ID, tokens.user.Username, tokens.user.Role)
 		} else if errors.Is(err, ErrInvalidRefreshToken) {
+			// The refresh credential itself is dead; clear both cookies so a
+			// stale access cookie cannot linger on the browser.
 			s.clearCookie(c)
 		}
 	}
@@ -614,29 +620,33 @@ func (s *Service) setRefreshCookie(c *gin.Context, token string, expires time.Ti
 	})
 }
 
+func (s *Service) clearAccessCookie(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     CookieName,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.cookieSecure(c),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+	})
+}
+
+func (s *Service) clearRefreshCookie(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     RefreshCookieName,
+		Path:     refreshCookiePath,
+		HttpOnly: true,
+		Secure:   s.cookieSecure(c),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+	})
+}
+
 func (s *Service) clearCookie(c *gin.Context) {
-	for _, cookie := range []*http.Cookie{
-		{
-			Name:     CookieName,
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   s.cookieSecure(c),
-			SameSite: http.SameSiteLaxMode,
-			Expires:  time.Unix(1, 0),
-			MaxAge:   -1,
-		},
-		{
-			Name:     RefreshCookieName,
-			Path:     refreshCookiePath,
-			HttpOnly: true,
-			Secure:   s.cookieSecure(c),
-			SameSite: http.SameSiteLaxMode,
-			Expires:  time.Unix(1, 0),
-			MaxAge:   -1,
-		},
-	} {
-		http.SetCookie(c.Writer, cookie)
-	}
+	s.clearAccessCookie(c)
+	s.clearRefreshCookie(c)
 }
 
 // cookieSecure resolves the Secure flag for auth-related cookies. Auto follows

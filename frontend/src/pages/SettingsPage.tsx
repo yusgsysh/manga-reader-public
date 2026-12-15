@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import {
   ArrowsClockwise,
   CaretLeft,
@@ -39,6 +40,7 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT, isPresetAccent } from "../lib/accent";
 import { formatDateTime } from "../lib/time";
 import { PageHeader, Section, useToast } from "../components/ui";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useAuth } from "../context/auth";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { TagRulesSection } from "../components/settings/TagRulesSection";
@@ -920,6 +922,7 @@ const GROUP_LABELS: Record<(typeof GROUP_ORDER)[number], string> = {
 };
 
 export function SettingsPage() {
+  useLastListRoute("/settings");
   useDocumentTitle("设置");
   const { isAdmin } = useAuth();
   const canManageGlobal = isAdmin;
@@ -941,36 +944,28 @@ export function SettingsPage() {
     return { sections: visible, groups };
   }, [canManageGlobal, isAdmin]);
 
-  const sectionIds = useMemo(
-    () => sections.map((d) => d.id),
-    [sections],
-  );
-
-  const [activeId, setActiveId] = useState<string>(sectionIds[0] ?? "");
-  const [mobileSectionId, setMobileSectionId] = useState<string | null>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-
-  // Desktop renders only the selected section (switch pages, not scroll).
+  // The selected settings section lives in the URL so browser back/forward,
+  // deep links and the mobile "返回设置" step behave like real navigation.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sectionId = searchParams.get("section");
   const activeSection =
-    sections.find((d) => d.id === activeId) ?? sections[0];
-
-  const navigateTo = (id: string) => {
-    setActiveId(id);
-  };
-
-  const selectedSection = mobileSectionId
-    ? sections.find((d) => d.id === mobileSectionId)
+    sections.find((d) => d.id === sectionId) ?? sections[0];
+  const selectedSection = sectionId
+    ? sections.find((d) => d.id === sectionId)
     : undefined;
 
-  const openMobileSection = (id: string) => {
-    setMobileSectionId(id);
+  const selectSection = (id: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set("section", id);
+    else next.delete("section");
+    setSearchParams(next);
     window.scrollTo(0, 0);
   };
 
-  const closeMobileSection = () => {
-    setMobileSectionId(null);
-    window.scrollTo(0, 0);
-  };
+  const navigateTo = (id: string) => selectSection(id);
+  const openMobileSection = (id: string) => selectSection(id);
+  const closeMobileSection = () => selectSection(null);
 
   return (
     <div className="mx-auto max-w-6xl">

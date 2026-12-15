@@ -417,7 +417,7 @@ func (s *Server) handlePrefillCleanup(c *gin.Context) {
 	if !ok {
 		return
 	}
-	q := s.DB.Client.PrefillJob.Delete().
+	q := s.DB.Client.PrefillJob.Query().
 		Where(
 			prefilljob.UserIDEQ(uid),
 			prefilljob.StatusIn(prefillStatusCompleted, prefillStatusCancelled, prefillStatusFailed),
@@ -426,11 +426,40 @@ func (s *Server) handlePrefillCleanup(c *gin.Context) {
 		cutoff := time.Now().AddDate(0, 0, -days)
 		q.Where(prefilljob.FinishedAtLT(cutoff))
 	}
-	n, err := q.Exec(c.Request.Context())
+	// Collect archive keys before deleting the rows: the bucket objects are not
+	// tied to the database row and would otherwise become permanent orphans.
+	terminal, err := q.All(c.Request.Context())
+	if err != nil {
+		slog.Error("prefill cleanup query failed", "error", err)
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "cleanup prefill jobs failed"})
+		return
+	}
+	if len(terminal) == 0 {
+		httpx.JSON(c, http.StatusOK, gin.H{"days": days, "deleted": 0})
+		return
+	}
+	ids := make([]ident.UUID, 0, len(terminal))
+	archiveKeys := make([]string, 0, len(terminal))
+	for _, job := range terminal {
+		ids = append(ids, job.ID)
+		if job.ArchiveKey != nil && *job.ArchiveKey != "" {
+			archiveKeys = append(archiveKeys, *job.ArchiveKey)
+		}
+	}
+	n, err := s.DB.Client.PrefillJob.Delete().
+		Where(prefilljob.IDIn(ids...)).
+		Exec(c.Request.Context())
 	if err != nil {
 		slog.Error("prefill cleanup failed", "error", err)
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "cleanup prefill jobs failed"})
 		return
+	}
+	if s.Archive != nil {
+		for _, key := range archiveKeys {
+			if err := s.Archive.Delete(c.Request.Context(), key); err != nil {
+				slog.Warn("prefill archive cleanup failed", "key", key, "error", err)
+			}
+		}
 	}
 	httpx.JSON(c, http.StatusOK, gin.H{"days": days, "deleted": n})
 }

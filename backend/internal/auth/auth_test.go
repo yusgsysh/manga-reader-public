@@ -531,6 +531,37 @@ func TestRefreshRotatesTokenPairAndRejectsReplay(t *testing.T) {
 	}
 }
 
+// A stale/expired access credential must only invalidate the access cookie.
+// Clearing the separate refresh cookie here used to log users out whenever an
+// access token expired, making rotation useless for browser sessions.
+func TestAccess401PreservesRefreshCookie(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	_, loginW := loginSession(t, r, "admin", "password123")
+	refresh := findCookie(loginW, RefreshCookieName)
+	if refresh == nil {
+		t.Fatal("login did not set a refresh cookie")
+	}
+
+	w := doJSONCookies(r, http.MethodGet, "/api/bookshelf", "", &http.Cookie{
+		Name:  CookieName,
+		Value: "stale-access-token",
+		Path:  "/",
+	})
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("stale access request = %d, want 401", w.Code)
+	}
+	if cleared := findCookie(w, RefreshCookieName); cleared != nil {
+		t.Fatalf("401 cleared refresh cookie: %+v", cleared)
+	}
+
+	// The refresh credential still restores a session.
+	w = doJSONCookies(r, http.MethodPost, "/api/auth/refresh", "", refresh)
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh after access 401 = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+}
+
 func TestRefreshAcceptsJSONTokenForAPIClients(t *testing.T) {
 	svc, _ := newTestService(t)
 	r := newTestRouter(svc)

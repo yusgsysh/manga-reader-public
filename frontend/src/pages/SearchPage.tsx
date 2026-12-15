@@ -59,11 +59,24 @@ export function SearchPage() {
     seek: searchParams.get("seek") ?? undefined,
     jump: searchParams.get("jump") ?? undefined,
   };
+  // The URL is the source of truth for applied filters. Copy it into the
+  // editable form state on mount and whenever the URL changes (browser
+  // back/forward, chip removal, a new search), otherwise removing a filter and
+  // pressing 搜索 again would resurrect the old pending value.
+  const searchKey = searchParams.toString();
 
   const [inputValue, setInputValue] = useState(q);
   const [categories, setCategories] = useState(categoriesParam);
   const [pendingAdvancedOptions, setPendingAdvancedOptions] = useState<AdvancedSearchOptions>(appliedAdvancedOptions);
   const [pendingTags, setPendingTags] = useState<string[]>([]);
+  const [syncedSearchKey, setSyncedSearchKey] = useState(searchKey);
+  if (syncedSearchKey !== searchKey) {
+    setSyncedSearchKey(searchKey);
+    setInputValue(q);
+    setCategories(categoriesParam);
+    setPendingAdvancedOptions(appliedAdvancedOptions);
+    setPendingTags([]);
+  }
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const tagQuery = buildTagQuery(appliedTags);
@@ -151,6 +164,14 @@ export function SearchPage() {
     const params = new URLSearchParams(searchParams);
     params.delete(key);
     setSearchParams(params);
+    // Keep the pending advanced state in step immediately; the URL-change
+    // guard above also handles this on the next render.
+    setPendingAdvancedOptions((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key as keyof AdvancedSearchOptions];
+      return next;
+    });
   };
 
   const handleNavChange = (next: ListingNavOptions) => {

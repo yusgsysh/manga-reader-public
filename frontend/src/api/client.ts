@@ -11,13 +11,25 @@ const API_BASE_URL =
 // an HttpOnly cookie scoped to /api/auth.
 let accessToken: string | null = null;
 let refreshPromise: Promise<string> | null = null;
+// Increments whenever the browser crosses the signed-in/signed-out boundary.
+// Async cache writers capture it before their request and discard the result
+// if the session changed, so a save started by one account can never repopulate
+// caches after logout or a different login.
+let authEpoch = 0;
 
 export function setAccessToken(token: string | null): void {
+  const wasSignedOut = accessToken === null;
+  const signedOut = token === null;
+  if (wasSignedOut !== signedOut) authEpoch++;
   accessToken = token;
 }
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+export function getAuthEpoch(): number {
+  return authEpoch;
 }
 
 function pathname(path: string): string {
@@ -89,7 +101,8 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 // Coalesce a burst of 401s (several queries failing together) into one
 // redirect. Without this every request would race to navigate to /login.
 function notifyUnauthorized(): void {
-  setAccessToken(null);
+  accessToken = null;
+  authEpoch++;
   if (unauthorizedScheduled) return;
   unauthorizedScheduled = true;
   queueMicrotask(() => {
@@ -106,6 +119,11 @@ export class ApiRequestError extends Error {
     this.name = "ApiRequestError";
     this.status = status;
   }
+}
+
+/** Encodes one dynamic path segment; callers must not pre-encode values. */
+export function encodePathSegment(value: string | number): string {
+  return encodeURIComponent(String(value));
 }
 
 export function buildApiUrl(
@@ -167,10 +185,16 @@ export async function fetchChecked(path: string, init?: RequestInit): Promise<Re
     const originalError = await readResponseError(res);
     try {
       await refreshAccessToken();
-    } catch {
-      // The original 401 is the useful error for the caller. A failed refresh
-      // means there is no restorable session, so reset auth state once.
-      notifyUnauthorized();
+    } catch (cause) {
+      // Only an explicitly rejected refresh credential means the session is
+      // gone. A network failure or 5xx is transient: keep the refresh cookie
+      // and the cached session so the next request can retry instead of
+      // logging the user out and wiping every cache.
+      const status =
+        cause instanceof ApiRequestError ? cause.status : 0;
+      const permanent =
+        status >= 400 && status < 500 && status !== 408 && status !== 429;
+      if (permanent) notifyUnauthorized();
       throw originalError;
     }
     res = await fetchOnce(path, init);

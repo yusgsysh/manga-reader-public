@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiPostJson, apiPut } from "./client";
+import { apiDelete, apiGet, apiPost, apiPostJson, apiPut, encodePathSegment } from "./client";
 
 /** Returned in place of a stored node API key; sending it back keeps the secret. */
 export const SYNC_KEY_MASK = "********";
@@ -93,9 +93,9 @@ export function createUserSyncKey(
 }
 
 export function rotateUserSyncKey(id: string): Promise<CreatedUserSyncKey> {
-  return apiPost<CreatedUserSyncKey>(`/api/sync/keys/${id}/rotate`);
+  return apiPost<CreatedUserSyncKey>(`/api/sync/keys/${encodePathSegment(id)}/rotate`);
 }
 
 export function deleteUserSyncKey(id: string): Promise<{ deleted: boolean }> {
-  return apiDelete<{ deleted: boolean }>(`/api/sync/keys/${id}`);
+  return apiDelete<{ deleted: boolean }>(`/api/sync/keys/${encodePathSegment(id)}`);
 }

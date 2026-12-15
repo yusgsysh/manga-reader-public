@@ -61,4 +61,15 @@ describe("loadViaJsonp", () => {
     (globalObj[CALLBACK_NAME] as (data: unknown) => void)({ version: 2 });
     await expect(second).resolves.toEqual({ version: 2 });
   });
+
+  it("pins a configured remote script with SRI", () => {
+    const pending = loadViaJsonp("https://example.test/db.js", {
+      integrity: "sha384-abc",
+    });
+    const script = latestScript();
+    expect(script.integrity).toBe("sha384-abc");
+    expect(script.crossOrigin).toBe("anonymous");
+    (globalObj[CALLBACK_NAME] as (data: unknown) => void)({ version: 3 });
+    return expect(pending).resolves.toEqual({ version: 3 });
+  });
 });

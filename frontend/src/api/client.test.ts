@@ -3,6 +3,7 @@ import {
   apiDelete,
   apiGet,
   getAccessToken,
+  getAuthEpoch,
   setAccessToken,
   setUnauthorizedHandler,
 } from "./client";
@@ -82,6 +83,63 @@ describe("request body handling", () => {
     await expect(apiGet("/api/bookshelf")).resolves.toEqual({ ok: true });
     expect(refreshCalls).toBe(1);
     expect(getAccessToken()).toBe("fresh-token");
+  });
+
+  it("keeps the session and caches when refresh fails transiently", async () => {
+    setAccessToken("expired-token");
+    const reset = vi.fn();
+    setUnauthorizedHandler(reset);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/bookshelf")) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      if (url.endsWith("/api/auth/refresh")) {
+        return jsonResponse({ error: "temporary outage" }, 503);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    await expect(apiGet("/api/bookshelf")).rejects.toMatchObject({
+      status: 401,
+    });
+    await Promise.resolve();
+    expect(reset).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe("expired-token");
+  });
+
+  it("clears the session when the refresh credential is rejected", async () => {
+    setAccessToken("expired-token");
+    const reset = vi.fn();
+    setUnauthorizedHandler(reset);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/bookshelf")) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      if (url.endsWith("/api/auth/refresh")) {
+        return jsonResponse({ error: "invalid refresh token" }, 401);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    await expect(apiGet("/api/bookshelf")).rejects.toMatchObject({
+      status: 401,
+    });
+    await Promise.resolve();
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("changes the auth epoch only when crossing the signed-in boundary", () => {
+    setAccessToken(null);
+    const signedOut = getAuthEpoch();
+    setAccessToken("token-a");
+    expect(getAuthEpoch()).toBe(signedOut + 1);
+    setAccessToken("token-b");
+    expect(getAuthEpoch()).toBe(signedOut + 1);
+    setAccessToken(null);
+    expect(getAuthEpoch()).toBe(signedOut + 2);
   });
 
   it("coalesces concurrent 401s into one refresh rotation", async () => {

@@ -22,6 +22,7 @@ import (
 	"manga-reader/internal/ent/tagsyncbaseline"
 	"manga-reader/internal/ent/user"
 	"manga-reader/internal/ent/usersetting"
+	"manga-reader/internal/ent/usersynckey"
 	"manga-reader/internal/httpx"
 	"manga-reader/internal/requestid"
 )
@@ -171,6 +172,8 @@ func (s *Server) handleAdminUserUpdate(c *gin.Context) {
 	if !s.requireAdmin(c) {
 		return
 	}
+	s.adminMu.Lock()
+	defer s.adminMu.Unlock()
 	uid, ok := adminID(c)
 	if !ok {
 		return
@@ -263,6 +266,8 @@ func (s *Server) handleAdminUserStatus(c *gin.Context) {
 	if !s.requireAdmin(c) {
 		return
 	}
+	s.adminMu.Lock()
+	defer s.adminMu.Unlock()
 	uid, ok := adminID(c)
 	if !ok {
 		return
@@ -301,6 +306,8 @@ func (s *Server) handleAdminUserDelete(c *gin.Context) {
 	if !s.requireAdmin(c) {
 		return
 	}
+	s.adminMu.Lock()
+	defer s.adminMu.Unlock()
 	uid, ok := adminID(c)
 	if !ok {
 		return
@@ -329,6 +336,21 @@ func (s *Server) handleAdminUserDelete(c *gin.Context) {
 	defer func() { _ = tx.Rollback() }()
 
 	userID := uid
+	// Collect archive keys before the transaction deletes the rows; the objects
+	// live in the bucket and are removed best-effort after the commit.
+	jobs, err := tx.PrefillJob.Query().
+		Where(prefilljob.UserIDEQ(userID)).
+		All(ctx)
+	if err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
+		return
+	}
+	archiveKeys := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		if job.ArchiveKey != nil && *job.ArchiveKey != "" {
+			archiveKeys = append(archiveKeys, *job.ArchiveKey)
+		}
+	}
 	if _, err := tx.Bookshelf.Delete().Where(bookshelf.UserIDEQ(userID)).Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
 		return
@@ -361,6 +383,10 @@ func (s *Server) handleAdminUserDelete(c *gin.Context) {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
 		return
 	}
+	if _, err := tx.UserSyncKey.Delete().Where(usersynckey.UserIDEQ(userID)).Exec(ctx); err != nil {
+		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user data failed"})
+		return
+	}
 	if _, err := tx.UserSetting.Delete().Where(usersetting.IDEQ(uid)).Exec(ctx); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "delete user settings failed"})
 		return
@@ -374,6 +400,13 @@ func (s *Server) handleAdminUserDelete(c *gin.Context) {
 		return
 	}
 	audit(c, "user.delete", "target_user_id", uid)
+	if s.Archive != nil {
+		for _, key := range archiveKeys {
+			if err := s.Archive.Delete(ctx, key); err != nil {
+				slog.Warn("delete user archive failed", "target_user_id", uid, "key", key, "error", err)
+			}
+		}
+	}
 	s.cleanupGalleryCache(ctx)
 	httpx.JSON(c, http.StatusOK, gin.H{"deleted": true})
 }

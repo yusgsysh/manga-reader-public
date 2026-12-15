@@ -4,6 +4,7 @@ import { fetchRecentlyRead } from "../../api/recentlyRead";
 import { cleanupReadingProgress } from "../../api/progress";
 import { RECENTLY_READ_STALE_TIME } from "../../lib/cacheConfig";
 import { whenProgressSavesSettled } from "../../domain/reader/progressSave";
+import { useToast } from "../../components/ui";
 
 export function useRecentlyRead() {
   const listQuery = useInfiniteQuery({
@@ -32,11 +33,15 @@ export function useRecentlyRead() {
 
 export function useCleanupReadingProgress() {
   const queryClient = useQueryClient();
+  const toast = useToast();
   return useMutation({
     mutationFn: (days: number) => cleanupReadingProgress(days),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recently-read"] });
       queryClient.invalidateQueries({ queryKey: ["bookshelf"] });
+    },
+    onError: (err: unknown) => {
+      toast.error("清理阅读记录失败", err);
     },
   });
 }

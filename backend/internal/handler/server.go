@@ -69,6 +69,11 @@ type Server struct {
 	// tagSyncMu serializes tag-settings syncs so concurrent saves cannot
 	// interleave mutations on the same source My Tags tagset.
 	tagSyncMu sync.Mutex
+	// adminMu serializes user-role/status/delete mutations so two concurrent
+	// requests cannot each observe another active admin and then jointly remove
+	// the last one. (SQLite is single-writer; the mutex also covers the
+	// check-then-write window.)
+	adminMu sync.Mutex
 
 	prefillOnce sync.Once
 	prefillMu   sync.Mutex

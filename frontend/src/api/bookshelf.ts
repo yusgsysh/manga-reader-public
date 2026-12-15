@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiDelete } from "./client";
+import { apiGet, apiPost, apiDelete, encodePathSegment } from "./client";
 import type { BookshelfListResponse } from "../types/gallery";
 
 export function fetchBookshelf(page: number): Promise<BookshelfListResponse> {
@@ -17,19 +17,19 @@ export function addToBookshelf(
   id: number,
   token: string,
 ): Promise<BookshelfMutationResult> {
-  return apiPost(`/api/bookshelf/${id}/${token}`);
+  return apiPost(`/api/bookshelf/${encodePathSegment(id)}/${encodePathSegment(token)}`);
 }
 
 export function removeFromBookshelf(
   id: number,
   token: string,
 ): Promise<BookshelfMutationResult> {
-  return apiDelete(`/api/bookshelf/${id}/${token}`);
+  return apiDelete(`/api/bookshelf/${encodePathSegment(id)}/${encodePathSegment(token)}`);
 }
 
 export function getBookshelfStatus(
   id: number,
   token: string,
 ): Promise<{ in_bookshelf: boolean; created_at?: string }> {
-  return apiGet(`/api/bookshelf/${id}/${token}/status`);
+  return apiGet(`/api/bookshelf/${encodePathSegment(id)}/${encodePathSegment(token)}/status`);
 }

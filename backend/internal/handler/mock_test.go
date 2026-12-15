@@ -823,6 +823,9 @@ func TestMockPageImage_Success(t *testing.T) {
 	if w.Header().Get("Content-Type") != "image/webp" {
 		t.Errorf("Content-Type = %q, want %q", w.Header().Get("Content-Type"), "image/webp")
 	}
+	if got := w.Header().Get("Cache-Control"); got != liveImageCacheControl || !strings.HasPrefix(got, "private,") {
+		t.Errorf("Cache-Control = %q, want private %q", got, liveImageCacheControl)
+	}
 	if len(w.Body.Bytes()) != len(imgData) {
 		t.Errorf("body len = %d, want %d", len(w.Body.Bytes()), len(imgData))
 	}

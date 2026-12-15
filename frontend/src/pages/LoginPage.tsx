@@ -45,15 +45,19 @@ function totpErrorMessage(error: unknown): string {
 
 /** Only allow same-origin paths as the post-login destination. */
 function safeReturnPath(value: unknown): string {
-  if (
-    typeof value === "string" &&
-    value.startsWith("/") &&
-    !value.startsWith("//") &&
-    !value.startsWith("/login")
-  ) {
-    return value;
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  try {
+    const base = window.location.origin;
+    const url = new URL(value, base);
+    // Reject protocol-relative/backslash tricks and anything that resolves to
+    // another origin; canonicalize through URL so the returned path is safe.
+    if (url.origin !== base) return "/";
+    if (value.startsWith("//") || value.startsWith("/\\")) return "/";
+    if (url.pathname.startsWith("/login")) return "/";
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/";
   }
-  return "/";
 }
 
 export function LoginPage() {

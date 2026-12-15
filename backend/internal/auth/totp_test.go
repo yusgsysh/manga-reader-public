@@ -129,7 +129,9 @@ func TestTOTPEnrollmentAndLogin(t *testing.T) {
 		t.Fatalf("mfa token on protected route = %d, want 401", got.Code)
 	}
 
-	code, err := totp.GenerateCode(secret, time.Now())
+	// Enabling consumes the current TOTP step, so the next login must use the
+	// next step's code (available within the +/-1 step skew).
+	code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
 	if err != nil {
 		t.Fatalf("generate code: %v", err)
 	}
@@ -167,7 +169,9 @@ func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	token, _ := login(t, r, "admin", "password123")
 	secret, _ := enableTOTP(t, r, token)
 
-	code, err := totp.GenerateCode(secret, time.Now())
+	// Enabling consumed the current step; use the next step's code for the
+	// first login, then prove the same step cannot be replayed.
+	code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
 	if err != nil {
 		t.Fatalf("generate code: %v", err)
 	}
@@ -182,16 +186,35 @@ func TestTOTPCodeCannotBeReplayed(t *testing.T) {
 	if got := verifyTOTP(t, r, challenge.MFAToken, code); got.Code != http.StatusUnauthorized {
 		t.Fatalf("replayed code = %d, want 401 (%s)", got.Code, got.Body.String())
 	}
+}
 
-	// The next step's code is still accepted, so a reused code does not lock
-	// the account out for longer than the skew window.
-	next, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
-	if err != nil {
-		t.Fatalf("generate next code: %v", err)
+// The code consumed to enable TOTP must not be reusable for login or for
+// disabling/rotating recovery codes in the same step window.
+func TestTOTPEnabledCodeIsConsumedEverywhere(t *testing.T) {
+	svc, _ := newTestService(t)
+	r := newTestRouter(svc)
+	token, _ := login(t, r, "admin", "password123")
+	setupW := doJSON(r, http.MethodPost, "/api/auth/totp/setup", "", token)
+	var setup totpSetupResponse
+	if err := json.Unmarshal(setupW.Body.Bytes(), &setup); err != nil {
+		t.Fatalf("decode setup: %v", err)
 	}
-	challenge, _ = passwordLogin(t, r)
-	if got := verifyTOTP(t, r, challenge.MFAToken, next); got.Code != http.StatusOK {
-		t.Fatalf("next step verify = %d, want 200 (%s)", got.Code, got.Body.String())
+	code, err := totp.GenerateCode(setup.Secret, time.Now())
+	if err != nil {
+		t.Fatalf("generate code: %v", err)
+	}
+	body, _ := json.Marshal(map[string]string{"code": code})
+	if w := doJSON(r, http.MethodPost, "/api/auth/totp/enable", string(body), token); w.Code != http.StatusOK {
+		t.Fatalf("enable = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+
+	challenge, _ := passwordLogin(t, r)
+	if w := verifyTOTP(t, r, challenge.MFAToken, code); w.Code != http.StatusUnauthorized {
+		t.Fatalf("enabling code replayed at login = %d, want 401", w.Code)
+	}
+	body, _ = json.Marshal(map[string]string{"password": "password123", "code": code})
+	if w := doJSON(r, http.MethodPost, "/api/auth/totp/disable", string(body), token); w.Code != http.StatusUnauthorized {
+		t.Fatalf("enabling code replayed at disable = %d, want 401", w.Code)
 	}
 }
 
@@ -320,7 +343,8 @@ func TestTOTPDisableRequiresPasswordAndRestoresPasswordLogin(t *testing.T) {
 	if w := doJSON(r, http.MethodPost, "/api/auth/totp/disable", string(body), token); w.Code != http.StatusUnauthorized {
 		t.Fatalf("disable without code = %d, want 401", w.Code)
 	}
-	code, err := totp.GenerateCode(secret, time.Now())
+	// Enabling consumed the current step; use the next step's code for disable.
+	code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
 	if err != nil {
 		t.Fatalf("generate code: %v", err)
 	}

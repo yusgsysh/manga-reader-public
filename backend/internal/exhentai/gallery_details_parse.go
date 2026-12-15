@@ -44,6 +44,10 @@ func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 	if err != nil {
 		return model.GalleryDetail{}, err
 	}
+	if status != http.StatusOK {
+		metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeHTTPError, status)
+		return model.GalleryDetail{}, &httpStatusError{code: status}
+	}
 	detail, class := parseGalleryDetail(galleryURL, data)
 
 	if class == detailSadPanda {
@@ -57,6 +61,10 @@ func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 			if data, status, err = fetchGalleryDetailBytes(ctx, client, galleryURL); err != nil {
 				return model.GalleryDetail{}, err
 			}
+			if status != http.StatusOK {
+				metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeHTTPError, status)
+				return model.GalleryDetail{}, &httpStatusError{code: status}
+			}
 			detail, class = parseGalleryDetail(galleryURL, data)
 			gate.record(class != detailSadPanda)
 		}
@@ -67,10 +75,6 @@ func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 	case detailIPBanned:
 		metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeIPBanned, status)
 		return model.GalleryDetail{}, ErrIPBanned
-	}
-	if status != http.StatusOK {
-		metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeHTTPError, status)
-		return model.GalleryDetail{}, &httpStatusError{code: status}
 	}
 	return detail, nil
 }

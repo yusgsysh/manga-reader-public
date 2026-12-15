@@ -74,7 +74,10 @@ return a hit immediately and stream-fill on a miss.
 
 Desktop peers connect outbound (NAT-friendly). A user-level sync key identifies
 one account; private rows land under that key's account and pulls return only
-that account's rows. Gallery cache is shared metadata.
+that account's rows. Gallery cache is shared metadata: reads are shared across
+accounts, while only an administrator sync key may write gallery cache rows or
+prune the shared outbox tombstones (ordinary user keys can never mutate or
+erase shared cache state).
 
 Merge is per-row last-writer-wins on `updated_at`, deletes are tombstones, and a
 first connection receives a full snapshot plus undelivered tombstones so deleted

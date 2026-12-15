@@ -6,6 +6,7 @@ import {
   apiPostJson,
   ApiRequestError,
   buildApiUrl,
+  encodePathSegment,
 } from "./client";
 import type {
   PrefillCleanupResponse,
@@ -23,11 +24,11 @@ export function fetchPrefillJobs(): Promise<PrefillListResponse> {
 }
 
 export function cancelPrefillJob(id: string): Promise<PrefillJob> {
-  return apiPost<PrefillJob>(`/api/prefill/${id}/cancel`);
+  return apiPost<PrefillJob>(`/api/prefill/${encodePathSegment(id)}/cancel`);
 }
 
 export function deletePrefillJob(id: string): Promise<{ deleted: number }> {
-  return apiDelete<{ deleted: number }>(`/api/prefill/${id}`);
+  return apiDelete<{ deleted: number }>(`/api/prefill/${encodePathSegment(id)}`);
 }
 
 export function cleanupPrefillJobs(
@@ -38,7 +39,7 @@ export function cleanupPrefillJobs(
 
 export async function headPrefillZip(id: string): Promise<boolean> {
   try {
-    await apiHead(`/api/prefill/${id}/zip`);
+    await apiHead(`/api/prefill/${encodePathSegment(id)}/zip`);
     return true;
   } catch (err) {
     if (err instanceof ApiRequestError) {
@@ -49,5 +50,5 @@ export async function headPrefillZip(id: string): Promise<boolean> {
 }
 
 export function prefillZipUrl(id: string): string {
-  return buildApiUrl(`/api/prefill/${id}/zip`);
+  return buildApiUrl(`/api/prefill/${encodePathSegment(id)}/zip`);
 }

@@ -12,6 +12,7 @@ import (
 	"manga-reader/internal/ent"
 	"manga-reader/internal/ent/bookshelf"
 	"manga-reader/internal/ent/gallerycache"
+	"manga-reader/internal/ent/predicate"
 	"manga-reader/internal/ent/readingprogress"
 	"manga-reader/internal/ent/syncchange"
 )
@@ -20,7 +21,9 @@ import (
 // last-write-wins on updated_at. owner is the local account the exchange is
 // scoped to: every private row is written under it (the credential already
 // selected the account, so the payload's user_id is not trusted), while
-// gallery_cache rows stay ownerless and global.
+// gallery_cache rows stay ownerless and global. Callers receiving a user-scoped
+// push must reject gallery_cache changes before calling this; only trusted
+// instance/administrator exchanges may write the shared cache.
 //
 // It is deliberately not integrated with Record: rows that arrive from a peer
 // must not re-enter the local outbox, otherwise they would be pushed straight
@@ -726,20 +729,24 @@ func galleryCacheRow(g *ent.GalleryCache) *Row {
 	}
 }
 
-// pruneOutbox removes an account's pushed entries plus the shared gallery_cache
-// stream. Other users' entries stay for their own peers, so a user-scoped
-// exchange can never destroy another account's changes. Callers must only
-// prune up to a cursor the peer has confirmed holding.
-func pruneOutbox(ctx context.Context, client *ent.Client, cursor int, owner ident.UUID) error {
+// pruneOutbox removes an account's pushed entries. The shared gallery_cache
+// stream (user_id = Nil) is only pruned when pruneShared is true, which is
+// reserved for administrator/instance-wide exchanges: one ordinary user's
+// acknowledgement must not erase a shared tombstone before another user's peer
+// has pulled it. Callers must only prune up to a cursor the peer has confirmed
+// holding.
+func pruneOutbox(ctx context.Context, client *ent.Client, cursor int, owner ident.UUID, pruneShared bool) error {
 	if cursor <= 0 {
 		return nil
 	}
-	if _, err := client.SyncChange.Delete().
-		Where(
+	predicates := []predicate.SyncChange{syncchange.IDLTE(cursor), syncchange.UserIDEQ(owner)}
+	if pruneShared {
+		predicates = []predicate.SyncChange{
 			syncchange.IDLTE(cursor),
 			syncchange.Or(syncchange.UserIDEQ(owner), syncchange.UserIDEQ(ident.Nil())),
-		).
-		Exec(ctx); err != nil {
+		}
+	}
+	if _, err := client.SyncChange.Delete().Where(predicates...).Exec(ctx); err != nil {
 		return fmt.Errorf("prune outbox: %w", err)
 	}
 	return nil

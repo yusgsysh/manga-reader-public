@@ -93,9 +93,9 @@ func fetchPage(ctx context.Context, client *http.Client, target string) ([]byte,
 // otherwise fire twice.
 const igneousHealCooldown = 10 * time.Minute
 
-// healGates tracks the retry window per client. Sessions are per user; a
-// failing account must not suppress another user's recovery attempt.
-var healGates sync.Map // map[*http.Client]*healGateState
+// healGates tracks the retry window per client identity. Sessions are per
+// user; a failing account must not suppress another user's recovery attempt.
+var healGates sync.Map // map[string]*healGateState
 
 // healGateState tracks when retries are allowed again after a failed heal.
 type healGateState struct {
@@ -112,7 +112,7 @@ func (g *healGateState) allow() bool {
 
 // record closes or reopens the gate depending on whether the heal worked.
 func healGateFor(client *http.Client) *healGateState {
-	value, _ := healGates.LoadOrStore(client, &healGateState{})
+	value, _ := healGates.LoadOrStore(clientCacheID(client), &healGateState{})
 	return value.(*healGateState)
 }
 
@@ -195,8 +195,14 @@ func doPageOnce(ctx context.Context, target string, do func(context.Context) (*h
 		return nil, err
 	}
 
-	// Content heuristics run before the status check so the specific auth
-	// failure pages keep their dedicated error types.
+	// The status decides transient vs permanent; body heuristics only classify
+	// an otherwise successful response. Running them first would turn an empty
+	// 429/5xx body into ErrSadPanda and retry or suppress the wrong error.
+	if resp.StatusCode != http.StatusOK {
+		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeHTTPError, resp.StatusCode)
+		return nil, &httpStatusError{code: resp.StatusCode}
+	}
+
 	switch classifyPage(data) {
 	case pageSadPanda:
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeSadPanda, resp.StatusCode)
@@ -204,10 +210,6 @@ func doPageOnce(ctx context.Context, target string, do func(context.Context) (*h
 	case pageIPBanned:
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeIPBanned, resp.StatusCode)
 		return nil, ErrIPBanned
-	}
-	if resp.StatusCode != http.StatusOK {
-		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeHTTPError, resp.StatusCode)
-		return nil, &httpStatusError{code: resp.StatusCode}
 	}
 	return data, nil
 }

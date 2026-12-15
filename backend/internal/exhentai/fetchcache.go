@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,8 +155,34 @@ func setFetchEntry(key string, value any) {
 	metrics.SetFetchCacheEntries(len(fetchCache))
 }
 
-// fetchCacheKey namespaces a request by client (cookies) and request shape, so
-// results are never shared across clients with different sessions.
+// fetchCacheKey namespaces a request by client identity (cookies) and request
+// shape, so results are never shared across clients with different sessions.
+// The identity is a stable per-client counter rather than the pointer, so a
+// garbage-collected client's address can never be reused by another session.
 func fetchCacheKey(client *http.Client, method, target string) string {
-	return fmt.Sprintf("%p|%s|%s", client, method, target)
+	return fmt.Sprintf("%s|%s|%s", clientCacheID(client), method, target)
+}
+
+// ReleaseClient drops every shared fetch-cache entry and retry gate that
+// belongs to client. It is called when a user's cookie changes so cached
+// documents fetched with the old session cannot survive the credential.
+func ReleaseClient(client *http.Client) {
+	if client == nil {
+		return
+	}
+	id := clientCacheID(client)
+	prefix := id + "|"
+
+	fetchCacheMu.Lock()
+	for key, entry := range fetchCache {
+		if strings.HasPrefix(key, prefix) {
+			delete(fetchCache, key)
+			fetchCacheBytes -= int64(entry.weight)
+		}
+	}
+	entries := len(fetchCache)
+	fetchCacheMu.Unlock()
+	metrics.SetFetchCacheEntries(entries)
+
+	healGates.Delete(id)
 }

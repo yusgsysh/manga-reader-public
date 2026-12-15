@@ -102,8 +102,8 @@ export function useCleanupPrefillJobs() {
     onSuccess: (resp) => {
       toast.success("清理完成", `已删除 ${resp.deleted} 条记录`);
     },
-    onError: (_err: unknown) => {
-      // Error toast handled by component-level onError
+    onError: (err: unknown) => {
+      toast.error("清理下载记录失败", err);
     },
     onSettled: () => {
       invalidate();

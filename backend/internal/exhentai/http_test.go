@@ -92,6 +92,39 @@ func TestFetchDoc_HealsStaleIgneous(t *testing.T) {
 	}
 }
 
+// A rate-limited/5xx response with an empty body must be classified by its
+// status, not mistaken for an ExHentai sad-panda page (which would mark it
+// permanent and trigger the igneous-drop retry).
+func TestFetchDoc_EmptyRateLimitBodyIsStatusError(t *testing.T) {
+	resetHealGate(t)
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	client := clientWithCookies(t, srv.URL,
+		&http.Cookie{Name: "igneous", Value: "fresh"},
+	)
+	_, err := fetchPage(context.Background(), client, srv.URL)
+	if err == nil {
+		t.Fatal("expected error for 429 response")
+	}
+	if errors.Is(err, ErrSadPanda) {
+		t.Fatalf("429 classified as sad panda: %v", err)
+	}
+	if got := HTTPStatusCode(err); got != http.StatusTooManyRequests {
+		t.Fatalf("HTTPStatusCode = %d, want 429", got)
+	}
+	if !IsPermanentUpstreamError(err) {
+		t.Fatal("429 should not be retried as a transient error")
+	}
+	if requests != 1 {
+		t.Fatalf("upstream requests = %d, want 1 (no retry on rate limit)", requests)
+	}
+}
+
 // Without an igneous cookie the sad panda is about the credentials or the IP, so
 // retrying would only double upstream traffic.
 func TestFetchDoc_SadPandaWithoutIgneousDoesNotRetry(t *testing.T) {

@@ -210,7 +210,7 @@ func (e *Engine) pushCycle(ctx context.Context, cfg ClientConfig) {
 		syncSetError(ctx, e.svc, fmt.Sprintf("save state: %v", err))
 		return
 	}
-	if err := pruneOutbox(ctx, e.svc.client, watermark, cfg.UserID); err != nil {
+	if err := pruneOutbox(ctx, e.svc.client, watermark, cfg.UserID, true); err != nil {
 		slog.Warn("sync: prune local outbox failed", "error", err)
 	}
 }

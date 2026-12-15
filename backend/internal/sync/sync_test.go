@@ -17,6 +17,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	_ "modernc.org/sqlite"
 
+	"manga-reader/internal/config"
 	"manga-reader/internal/ent"
 	"manga-reader/internal/ent/gallerycache"
 	"manga-reader/internal/ent/readingprogress"
@@ -75,6 +76,7 @@ func testKeyAuth(validToken string) func(...string) gin.HandlerFunc {
 			}
 			synckey.WithGin(c, synckey.Identity{
 				UserID: testID(1),
+				Role:   config.RoleAdmin,
 				Scopes: []string{synckey.ScopeSyncWrite, synckey.ScopeSyncEvent},
 			})
 			c.Next()

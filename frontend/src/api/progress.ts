@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut } from "./client";
+import { apiGet, apiPost, apiPut, encodePathSegment } from "./client";
 import type {
   ReadingProgress,
   UpdateReadingProgressRequest,
@@ -8,7 +8,7 @@ export function fetchReadingProgress(
   id: number,
   token: string,
 ): Promise<ReadingProgress> {
-  return apiGet<ReadingProgress>(`/api/progress/${id}/${token}`);
+  return apiGet<ReadingProgress>(`/api/progress/${encodePathSegment(id)}/${encodePathSegment(token)}`);
 }
 
 export function updateReadingProgress(
@@ -16,7 +16,7 @@ export function updateReadingProgress(
   token: string,
   body: UpdateReadingProgressRequest,
 ): Promise<ReadingProgress> {
-  return apiPut<ReadingProgress>(`/api/progress/${id}/${token}`, body);
+  return apiPut<ReadingProgress>(`/api/progress/${encodePathSegment(id)}/${encodePathSegment(token)}`, body);
 }
 
 interface CleanupReadingProgressResponse {

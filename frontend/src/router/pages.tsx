@@ -46,6 +46,11 @@ export const LoginPage = lazy(() =>
 export const SetupPage = lazy(() =>
   import("../pages/SetupPage").then((m) => ({ default: m.SetupPage })),
 );
+export const NotFoundPage = lazy(() =>
+  import("../pages/NotFoundPage").then((m) => ({
+    default: m.NotFoundPage,
+  })),
+);
 
 export function LazyPage({ children }: { children: ReactNode }) {
   return <Suspense fallback={<LoadingScreen />}>{children}</Suspense>;
@@ -60,4 +65,12 @@ export function ReaderLoading() {
 export function ReaderRoute() {
   const { id, token } = useParams<{ id: string; token: string }>();
   return <ReaderPage key={`${id}:${token}`} />;
+}
+
+// The detail page owns child state (download preparation, torrent dialog,
+// thumbnail grid page). Remount it when the route's gallery changes so those
+// controls can never leak into the next gallery.
+export function GalleryDetailRoute() {
+  const { id, token } = useParams<{ id: string; token: string }>();
+  return <GalleryDetailPage key={`${id}:${token}`} />;
 }

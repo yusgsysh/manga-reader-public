@@ -97,14 +97,9 @@ func (s *Service) openTOTPSecret(encoded string) (string, error) {
 	return string(plain), nil
 }
 
-func validTOTPCode(secret, code string) bool {
-	_, ok := matchTOTPStep(secret, code, time.Now().UTC())
-	return ok
-}
-
 // matchTOTPStep returns the RFC 6238 time-step that produced code, using the
-// same +/-1 step skew as validTOTPCode. Unlike ValidateCustom it exposes which
-// step matched, which is what replay protection needs to persist.
+// same +/-1 step skew as totp.ValidateCustom. It exposes which step matched,
+// which is what replay protection persists.
 func matchTOTPStep(secret, code string, now time.Time) (int64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits.Length() {
@@ -155,6 +150,29 @@ func (s *Service) consumeTOTPStep(ctx context.Context, userID ident.UUID, secret
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// consumeSecondFactor verifies a TOTP code (replay-protected through the
+// matched time step) or a recovery code, reporting which method succeeded.
+// Every endpoint that accepts a second factor must use this helper instead of
+// a stateless code check so a code cannot be replayed across login, enable,
+// disable and recovery-code rotation.
+func (s *Service) consumeSecondFactor(ctx context.Context, userID ident.UUID, secret, code string) (method string, ok bool, err error) {
+	matchedTOTP, err := s.consumeTOTPStep(ctx, userID, secret, code)
+	if err != nil {
+		return "", false, err
+	}
+	if matchedTOTP {
+		return "totp", true, nil
+	}
+	used, err := s.consumeRecoveryCode(ctx, userID, code)
+	if err != nil {
+		return "", false, err
+	}
+	if used {
+		return "recovery_code", true, nil
+	}
+	return "", false, nil
 }
 
 func (s *Service) recoveryHash(code string) string {
@@ -295,6 +313,11 @@ func (s *Service) handleTOTPSetup(c *gin.Context) {
 }
 
 func (s *Service) handleTOTPEnable(c *gin.Context) {
+	if !s.allowTOTP(c.ClientIP()) {
+		c.Header("Retry-After", "30")
+		httpx.JSON(c, http.StatusTooManyRequests, gin.H{"error": "too many verification attempts"})
+		return
+	}
 	principal, ok := PrincipalFrom(c)
 	if !ok {
 		httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "unauthorized"})
@@ -328,7 +351,8 @@ func (s *Service) handleTOTPEnable(c *gin.Context) {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "read totp secret failed"})
 		return
 	}
-	if !validTOTPCode(secret, body.Code) {
+	matched, err := s.consumeTOTPStep(ctx, u.ID, secret, body.Code)
+	if err != nil || !matched {
 		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid verification code"})
 		return
 	}
@@ -339,9 +363,10 @@ func (s *Service) handleTOTPEnable(c *gin.Context) {
 		return
 	}
 	now := time.Now()
+	// consumeTOTPStep already persisted the matched step; preserving it is
+	// what stops the code used to enable TOTP from being replayed at login.
 	if err := s.db.User.UpdateOneID(u.ID).
 		SetTotpEnabled(true).
-		SetTotpLastStep(0).
 		SetTotpConfirmedAt(now).
 		SetRecoveryCodeHashes(hashes).
 		AddRecoveryCodesVersion(1).
@@ -358,6 +383,11 @@ func (s *Service) handleTOTPEnable(c *gin.Context) {
 }
 
 func (s *Service) handleTOTPDisable(c *gin.Context) {
+	if !s.allowTOTP(c.ClientIP()) {
+		c.Header("Retry-After", "30")
+		httpx.JSON(c, http.StatusTooManyRequests, gin.H{"error": "too many verification attempts"})
+		return
+	}
 	principal, ok := PrincipalFrom(c)
 	if !ok {
 		httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "unauthorized"})
@@ -379,24 +409,23 @@ func (s *Service) handleTOTPDisable(c *gin.Context) {
 		return
 	}
 	if !VerifyPassword(u.PasswordHash, body.Password) {
-		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password"})
+		// Keep the response identical to a bad code so this endpoint cannot be
+		// used as an unthrottled password oracle from an authenticated session.
+		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password or verification code"})
 		return
 	}
-	// Disabling is a security downgrade, so an enabled second factor must be
-	// presented too (TOTP code or one recovery code). A pending, unconfirmed
-	// secret can be discarded with the password alone.
+	// If an enabled second factor is present it must be presented too (a TOTP
+	// code or one recovery code); both paths consume replay state. A pending,
+	// unconfirmed secret can be discarded with the password alone.
 	if u.TotpEnabled {
 		secret, err := s.openTOTPSecret(u.TotpSecretCiphertext)
 		if err != nil {
 			httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "read totp secret failed"})
 			return
 		}
-		if !validTOTPCode(secret, body.Code) {
-			used, err := s.consumeRecoveryCode(ctx, u.ID, body.Code)
-			if err != nil || !used {
-				httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password or verification code"})
-				return
-			}
+		if _, ok, err := s.consumeSecondFactor(ctx, u.ID, secret, body.Code); err != nil || !ok {
+			httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password or verification code"})
+			return
 		}
 	}
 	if err := s.db.User.UpdateOneID(u.ID).
@@ -415,6 +444,11 @@ func (s *Service) handleTOTPDisable(c *gin.Context) {
 }
 
 func (s *Service) handleTOTPRegenerateRecoveryCodes(c *gin.Context) {
+	if !s.allowTOTP(c.ClientIP()) {
+		c.Header("Retry-After", "30")
+		httpx.JSON(c, http.StatusTooManyRequests, gin.H{"error": "too many verification attempts"})
+		return
+	}
 	principal, ok := PrincipalFrom(c)
 	if !ok {
 		httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "unauthorized"})
@@ -440,7 +474,7 @@ func (s *Service) handleTOTPRegenerateRecoveryCodes(c *gin.Context) {
 		return
 	}
 	if !VerifyPassword(u.PasswordHash, body.Password) {
-		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password"})
+		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password or verification code"})
 		return
 	}
 	secret, err := s.openTOTPSecret(u.TotpSecretCiphertext)
@@ -448,8 +482,8 @@ func (s *Service) handleTOTPRegenerateRecoveryCodes(c *gin.Context) {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "read totp secret failed"})
 		return
 	}
-	if !validTOTPCode(secret, body.Code) {
-		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid verification code"})
+	if _, ok, err := s.consumeSecondFactor(ctx, u.ID, secret, body.Code); err != nil || !ok {
+		httpx.JSON(c, http.StatusUnauthorized, gin.H{"error": "invalid password or verification code"})
 		return
 	}
 	plain, hashes, err := s.newRecoveryCodes()

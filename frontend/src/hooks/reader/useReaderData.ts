@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import { getAuthEpoch } from "../../api/client";
 import {
   fetchGallery,
   fetchGalleryCached,
@@ -226,12 +227,14 @@ export function invalidateReadingLists(queryClient: QueryClient): void {
 export function useUpdateReadingProgress(id: number, token: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateReadingProgressRequest) => {
+    mutationFn: async (body: UpdateReadingProgressRequest) => {
+      const epoch = getAuthEpoch();
       const save = updateReadingProgress(id, token, body);
       trackProgressSave(save);
-      return save;
+      return { data: await save, epoch };
     },
-    onSuccess: (data) => {
+    onSuccess: ({ data, epoch }) => {
+      if (epoch !== getAuthEpoch()) return;
       applyReadingProgressToCaches(queryClient, id, token, data);
       invalidateReadingLists(queryClient);
     },

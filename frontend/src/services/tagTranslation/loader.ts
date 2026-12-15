@@ -7,6 +7,8 @@ const LOCAL_DB_URL =
 const REMOTE_DB_URL =
   import.meta.env.VITE_TAG_TRANSLATION_REMOTE_URL ||
   "https://github.com/EhTagTranslation/Database/releases/latest/download/db.text.js";
+const REMOTE_DB_INTEGRITY =
+  import.meta.env.VITE_TAG_TRANSLATION_REMOTE_INTEGRITY || "";
 
 const CALLBACK_NAME = "load_ehtagtranslation_db_text";
 const SCRIPT_TIMEOUT_MS = 15_000;
@@ -15,7 +17,15 @@ interface GlobalWithCallback {
   [CALLBACK_NAME]?: (data: unknown) => void;
 }
 
-export function loadViaJsonp(url: string): Promise<unknown> {
+interface JsonpOptions {
+  /** Optional SRI digest; pins the remote JSONP script when configured. */
+  integrity?: string;
+}
+
+export function loadViaJsonp(
+  url: string,
+  options: JsonpOptions = {},
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const globalObj = window as unknown as GlobalWithCallback;
@@ -45,6 +55,11 @@ export function loadViaJsonp(url: string): Promise<unknown> {
 
     script.src = url;
     script.async = true;
+    script.referrerPolicy = "no-referrer";
+    if (options.integrity) {
+      script.integrity = options.integrity;
+      script.crossOrigin = "anonymous";
+    }
     script.onerror = () => {
       if (settled) return;
       settled = true;
@@ -74,7 +89,9 @@ export async function loadDb(): Promise<unknown> {
 }
 
 export async function updateDb(): Promise<unknown> {
-  const data = await loadViaJsonp(REMOTE_DB_URL);
+  const data = await loadViaJsonp(REMOTE_DB_URL, {
+    integrity: REMOTE_DB_INTEGRITY,
+  });
   await writeCachedDb(data);
   return data;
 }

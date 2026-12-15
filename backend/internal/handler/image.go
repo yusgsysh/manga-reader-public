@@ -31,6 +31,7 @@ const (
 
 var (
 	thumbnailCacheControl = ttl.PrivateMaxAge(ttl.ImageThumbnailHTTP)
+	liveImageCacheControl = ttl.PrivateMaxAge(ttl.ImageThumbnailHTTP)
 	cacheControlHeader    = ttl.PrivateImmutableMaxAge(ttl.ImageImmutableHTTP)
 )
 
@@ -386,6 +387,9 @@ func (s *Server) handlePageImage(c *gin.Context) {
 	if stream.ContentType != "" {
 		c.Header("Content-Type", stream.ContentType)
 	}
+	// Live page bytes are private library content too, not a shared public
+	// asset. Use the same private lifetime as the live thumbnail proxy.
+	c.Header("Cache-Control", liveImageCacheControl)
 	// ProxyImageStream already rejects an upstream Content-Length above the
 	// cap; clamp again defensively and never let a bogus length lift it.
 	limit := int64(exhentai.MaxImageBytes)
@@ -394,7 +398,22 @@ func (s *Server) handlePageImage(c *gin.Context) {
 		limit = stream.Size
 	}
 	c.Status(http.StatusOK)
-	if _, err := io.Copy(c.Writer, io.LimitReader(stream.Body, limit)); err != nil {
-		slog.Error("page image stream failed", "url", pageURL, "error", err)
+	written, copyErr := io.Copy(c.Writer, io.LimitReader(stream.Body, limit))
+	if copyErr != nil {
+		slog.Error("page image stream failed", "url", pageURL, "error", copyErr)
+		return
+	}
+	if stream.Size > 0 && written != stream.Size {
+		slog.Error("page image stream truncated",
+			"url", pageURL, "written", written, "expected", stream.Size)
+		return
+	}
+	if limit == int64(exhentai.MaxImageBytes) && written >= limit {
+		// Unknown upstream length reached the cap. A clean handler return would
+		// make the truncated body look complete to the client, so at least make
+		// the failure observable in logs/metrics. (The stream is already
+		// committed; buffering the whole image would defeat this endpoint.)
+		slog.Error("page image exceeded size cap while streaming",
+			"url", pageURL, "cap", limit)
 	}
 }

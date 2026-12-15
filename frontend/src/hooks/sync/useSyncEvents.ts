@@ -6,15 +6,22 @@ import { buildApiUrl } from "../../api/client";
 const SYNCED_QUERY_KEYS = [
   ["reading-progress"],
   ["bookshelf"],
+  ["bookshelf-status"],
   ["recently-read"],
+  ["gallery"],
   ["gallery-cache"],
+  ["gallery-detail"],
+  ["gallery-detail-cache"],
+  ["gallery-pages"],
+  ["gallery-pages-cache"],
 ] as const;
 
 /**
  * Subscribes to the backend's local change stream (/api/events/changes) and
  * invalidates the synced query caches whenever progress/bookshelf/gallery-cache
  * data changes — including rows applied from a remote sync peer, which the
- * local UI would otherwise never see until their staleTime expires.
+ * local UI would otherwise never see until their staleTime expires. Both the
+ * online gallery queries and the offline cache fallbacks are covered.
  *
  * The subscription is gated on `enabled` (the caller passes authentication
  * state): an unauthenticated visitor (the login page) has no synced data to

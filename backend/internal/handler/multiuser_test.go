@@ -19,6 +19,7 @@ import (
 	"manga-reader/internal/ent"
 	"manga-reader/internal/ent/user"
 	"manga-reader/internal/ent/usersetting"
+	"manga-reader/internal/ent/usersynckey"
 	"manga-reader/internal/usercookie"
 )
 
@@ -357,5 +358,33 @@ func TestMultiUserAdminIsolation(t *testing.T) {
 	created, err := f.db.User.Query().Where(user.UsernameEQ("new-user")).Only(t.Context())
 	if err != nil || created.Role != config.RoleUser {
 		t.Fatalf("created user = %+v err %v", created, err)
+	}
+}
+
+func TestAdminDeleteUserRemovesSyncKeys(t *testing.T) {
+	f := newMUFixture(t)
+	adminToken := f.login(t, "admin-a")
+	if _, err := f.db.UserSyncKey.Create().
+		SetUserID(f.userB.ID).
+		SetName("desktop").
+		SetKeyHash("sync-key-hash-for-delete-test").
+		SetKeyPrefix("mrk_test").
+		SetStatus(config.StatusActive).
+		Save(t.Context()); err != nil {
+		t.Fatalf("seed sync key: %v", err)
+	}
+
+	w := f.do(t, http.MethodDelete, "/api/admin/users/"+f.userB.ID.String(), nil, adminToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete user = %d %s", w.Code, w.Body.String())
+	}
+	n, err := f.db.UserSyncKey.Query().
+		Where(usersynckey.UserIDEQ(f.userB.ID)).
+		Count(t.Context())
+	if err != nil {
+		t.Fatalf("count sync keys: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("sync keys after user delete = %d, want 0", n)
 	}
 }

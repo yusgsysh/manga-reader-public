@@ -166,11 +166,17 @@ func (s *Service) Config(ctx context.Context, userID ident.UUID) (config.CookieC
 	return config.ParseCookieString(plain), nil
 }
 
-// Invalidate drops a cached client, e.g. after the cookie was changed.
+// Invalidate drops a cached client, e.g. after the cookie was changed. The old
+// client's shared fetch-cache entries and retry gate are released too, so a
+// new session can never observe a document fetched with the old credentials.
 func (s *Service) Invalidate(userID ident.UUID) {
 	s.mu.Lock()
+	old := s.clients[userID]
 	delete(s.clients, userID)
 	s.mu.Unlock()
+	if old.client != nil {
+		exhentai.ReleaseClient(old.client)
+	}
 }
 
 // Site returns the user's preferred upstream site ("exhentai" or "e-hentai").

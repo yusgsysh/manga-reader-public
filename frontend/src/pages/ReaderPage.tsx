@@ -57,8 +57,13 @@ export function ReaderPage() {
   // keeps a fixed set of page slots (see galleryPageSlotsToManga).
   const [pageUrlStore] = useState(() => new PageUrlStore());
   const id = Number(idParam);
-  const goBack = useBackNavigation(`/gallery/${id}/${token}`);
-  const restart = searchParams.get("restart") === "1";
+  const goBack = useBackNavigation(
+    Number.isFinite(id) ? `/gallery/${id}/${token ?? ""}` : "/",
+  );
+  // Capture both one-shot deep-link parameters once. `restart` must not stay in
+  // the URL: after the user has read a few pages a refresh or history forward
+  // would otherwise reset them to page 0 again.
+  const [restart] = useState(() => searchParams.get("restart") === "1");
   // Capture a `?page=N` deep-link target once, so cleaning it from the URL
   // below cannot reset the reader back to the saved progress.
   const [pageOverride] = useState<number | null>(() =>
@@ -119,12 +124,13 @@ export function ReaderPage() {
   }
   const readerPage = navigation.page;
 
-  // Drop the deep-link `page` param once captured so a refresh resumes from
-  // the saved progress instead of jumping to the old target again.
+  // Drop the one-shot deep-link params once captured so a refresh resumes from
+  // the saved progress (and "re-read" is not applied again by history forward).
   useEffect(() => {
-    if (!searchParams.has("page")) return;
+    if (!searchParams.has("page") && !searchParams.has("restart")) return;
     const next = new URLSearchParams(searchParams);
     next.delete("page");
+    next.delete("restart");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 

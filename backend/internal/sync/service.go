@@ -149,11 +149,25 @@ func (s *Service) handlePush(c *gin.Context) {
 		httpx.AbortWithStatusJSON(c, http.StatusUnauthorized, gin.H{"error": "sync identity missing"})
 		return
 	}
-	// A user sync key scopes the whole exchange to its account: incoming
-	// private rows are written under that user and only that user's changes
-	// (plus the shared gallery cache) go back.
+	// A user sync key scopes private rows to its account. The shared
+	// gallery_cache is instance-wide, so only an administrator key may write it:
+	// otherwise any account could overwrite or delete metadata every account
+	// sees.
 	owner := identity.UserID
-	applied, skipped, err := ApplyChanges(ctx, s.client, req.Changes, owner)
+	incoming := req.Changes
+	rejectedShared := 0
+	if identity.Role != config.RoleAdmin {
+		incoming = make([]Change, 0, len(req.Changes))
+		for _, ch := range req.Changes {
+			if ch.Entity == EntityGalleryCache {
+				rejectedShared++
+				continue
+			}
+			incoming = append(incoming, ch)
+		}
+	}
+	applied, skipped, err := ApplyChanges(ctx, s.client, incoming, owner)
+	skipped += rejectedShared
 	if err != nil {
 		slog.Error("apply sync changes failed", "error", err)
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "apply changes failed"})
@@ -185,9 +199,11 @@ func (s *Service) handlePush(c *gin.Context) {
 	// prune when the cursor is plausible for this outbox: a cursor above the
 	// outbox max means the host was reset (rewind) or the client is stale, and
 	// pruning then would destroy changes the client has never seen. A
-	// user-scoped exchange only prunes its own entries.
+	// user-scoped exchange only prunes its own entries and never the shared
+	// gallery_cache stream, whose tombstones must reach every peer; only an
+	// administrator exchange may prune those shared entries.
 	if req.Cursor > 0 && req.Cursor <= cursor {
-		if err := pruneOutbox(ctx, s.client, req.Cursor, owner); err != nil {
+		if err := pruneOutbox(ctx, s.client, req.Cursor, owner, identity.Role == config.RoleAdmin); err != nil {
 			slog.Warn("prune sync outbox failed", "error", err)
 		}
 	}

@@ -126,7 +126,7 @@ func newHTTPClient(jar http.CookieJar) *http.Client {
 
 	return &http.Client{
 		Jar:       jar,
-		Transport: validatingTransport{next: metrics.NewTransport(transport)},
+		Transport: newClientIDTransport(validatingTransport{next: metrics.NewTransport(transport)}),
 		// Re-validate every redirect target: the initial URL is allowlisted,
 		// but a hostile/compromised upstream could redirect to localhost or a
 		// cloud metadata endpoint.

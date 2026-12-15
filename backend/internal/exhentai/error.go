@@ -47,8 +47,10 @@ func IsPermanentUpstreamError(err error) bool {
 		return true
 	}
 	if code := HTTPStatusCode(err); code != 0 {
-		// 4xx (except 408, 429) are permanent; 5xx are transient
-		if code >= 400 && code < 500 && code != 408 && code != 429 {
+		// 4xx are permanent except 408 (request timeout). 429 is a rate limit:
+		// retrying a hostile upstream immediately only deepens the ban, so it is
+		// not retried by the image proxy either.
+		if code >= 400 && code < 500 && code != 408 {
 			return true
 		}
 	}
