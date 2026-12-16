@@ -186,12 +186,6 @@ export function GalleryDetailPage() {
           urls: pagesData.pages.map((p) => p.page_url),
         },
         {
-          onSuccess: (job) => {
-            toast.success(
-              "已添加下载任务",
-              `共 ${job.total} 页 · 在「下载管理」查看进度`,
-            );
-          },
           onError: (error) => {
             toast.error("创建下载任务失败", error);
           },
