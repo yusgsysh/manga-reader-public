@@ -1,53 +1,68 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { useParams } from "react-router";
 import { LoadingScreen } from "../components/common/LoadingScreen";
+import {
+  loadBookshelfPage,
+  loadDownloadManagerPage,
+  loadGalleryDetailPage,
+  loadHomePage,
+  loadLoginPage,
+  loadNotFoundPage,
+  loadPopularPage,
+  loadReaderPage,
+  loadRecentlyReadPage,
+  loadSearchPage,
+  loadSettingsPage,
+  loadSetupPage,
+  loadSubscriptionsPage,
+} from "./loaders";
 
 export const HomePage = lazy(() =>
-  import("../pages/HomePage").then((m) => ({ default: m.HomePage })),
+  loadHomePage().then((m) => ({ default: m.HomePage })),
 );
 export const SubscriptionsPage = lazy(() =>
-  import("../pages/SubscriptionsPage").then((m) => ({
+  loadSubscriptionsPage().then((m) => ({
     default: m.SubscriptionsPage,
   })),
 );
 export const PopularPage = lazy(() =>
-  import("../pages/PopularPage").then((m) => ({ default: m.PopularPage })),
+  loadPopularPage().then((m) => ({ default: m.PopularPage })),
 );
 export const SearchPage = lazy(() =>
-  import("../pages/SearchPage").then((m) => ({ default: m.SearchPage })),
+  loadSearchPage().then((m) => ({ default: m.SearchPage })),
 );
 export const BookshelfPage = lazy(() =>
-  import("../pages/BookshelfPage").then((m) => ({ default: m.BookshelfPage })),
+  loadBookshelfPage().then((m) => ({ default: m.BookshelfPage })),
 );
 export const RecentlyReadPage = lazy(() =>
-  import("../pages/RecentlyReadPage").then((m) => ({
+  loadRecentlyReadPage().then((m) => ({
     default: m.RecentlyReadPage,
   })),
 );
 export const DownloadManagerPage = lazy(() =>
-  import("../pages/DownloadManagerPage").then((m) => ({
+  loadDownloadManagerPage().then((m) => ({
     default: m.DownloadManagerPage,
   })),
 );
 export const GalleryDetailPage = lazy(() =>
-  import("../pages/GalleryDetailPage").then((m) => ({
+  loadGalleryDetailPage().then((m) => ({
     default: m.GalleryDetailPage,
   })),
 );
 const ReaderPage = lazy(() =>
-  import("../pages/ReaderPage").then((m) => ({ default: m.ReaderPage })),
+  loadReaderPage().then((m) => ({ default: m.ReaderPage })),
 );
 export const SettingsPage = lazy(() =>
-  import("../pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+  loadSettingsPage().then((m) => ({ default: m.SettingsPage })),
 );
 export const LoginPage = lazy(() =>
-  import("../pages/LoginPage").then((m) => ({ default: m.LoginPage })),
+  loadLoginPage().then((m) => ({ default: m.LoginPage })),
 );
 export const SetupPage = lazy(() =>
-  import("../pages/SetupPage").then((m) => ({ default: m.SetupPage })),
+  loadSetupPage().then((m) => ({ default: m.SetupPage })),
 );
 export const NotFoundPage = lazy(() =>
-  import("../pages/NotFoundPage").then((m) => ({
+  loadNotFoundPage().then((m) => ({
     default: m.NotFoundPage,
   })),
 );

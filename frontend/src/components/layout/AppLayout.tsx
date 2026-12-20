@@ -1,12 +1,27 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet, ScrollRestoration, useLocation } from "react-router";
 import { Header } from "./Header";
+import { PRIMARY_NAV } from "./nav";
 import { BackToTop } from "../common/BackToTop";
 import { PageSkeleton } from "./PageSkeleton";
 import { PageTransition } from "../ui";
+import { preloadRoute } from "../../router/preload";
+import { scheduleIdle } from "../../lib/idle";
 
 export function AppLayout() {
   const location = useLocation();
+
+  // Warm the primary destinations at idle once the authenticated shell has
+  // painted, so nav clicks hit an already-loaded chunk. preloadRoute skips
+  // offline / Save-Data / 2G connections and dedupes repeated calls.
+  useEffect(() => {
+    return scheduleIdle(() => {
+      for (const item of PRIMARY_NAV) {
+        if (item.to === location.pathname) continue;
+        void preloadRoute(item.to);
+      }
+    });
+  }, [location.pathname]);
 
   return (
     <div className="min-h-dvh bg-kumo-base text-kumo-default">

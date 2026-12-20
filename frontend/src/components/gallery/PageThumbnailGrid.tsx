@@ -4,6 +4,7 @@ import { pageThumbnailUrl } from "../../lib/image";
 import { loadThumbnails, THUMBNAIL_CONCURRENCY } from "../../lib/thumbnails";
 import { requestReaderFullscreenIfEnabled } from "../../domain/reader/readerPrefs";
 import { SimplePagination } from "../common/SimplePagination";
+import { routePreloadHandlers } from "../../router/preload";
 
 const PER_PAGE = 20;
 
@@ -31,6 +32,7 @@ function PageThumbnail({
 
   return (
     <Link
+      {...routePreloadHandlers(`/reader/${id}/${token}`)}
       to={`/reader/${id}/${token}?page=${index}`}
       className="page-thumb-item"
       aria-label={`第 ${index + 1} 页`}

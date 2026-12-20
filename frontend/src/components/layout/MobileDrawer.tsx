@@ -12,6 +12,8 @@ import {
 } from "./nav";
 import { useNavigationContext } from "../../context/navigation";
 import { useAuth } from "../../context/auth";
+import { preloadRoute, routePreloadHandlers } from "../../router/preload";
+import { scheduleIdle } from "../../lib/idle";
 
 interface MobileDrawerProps {
   open: boolean;
@@ -30,6 +32,7 @@ function DrawerLink({
   const Icon = item.icon;
   return (
     <Link
+      {...routePreloadHandlers(item.to)}
       to={item.to}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
@@ -56,6 +59,17 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const { lastListRoute } = useNavigationContext();
   const { logout, isLoggingOut } = useAuth();
+
+  // Opening the drawer is explicit navigation intent: warm every destination
+  // once the panel is on screen so taps resolve without a chunk round-trip.
+  useEffect(() => {
+    if (!open) return;
+    return scheduleIdle(() => {
+      for (const item of [...PRIMARY_NAV, ...SECONDARY_NAV]) {
+        if (item.to !== location.pathname) void preloadRoute(item.to);
+      }
+    });
+  }, [open, location.pathname]);
 
   useEffect(() => {
     if (!open) return;

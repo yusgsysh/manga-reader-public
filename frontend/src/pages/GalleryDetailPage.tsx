@@ -33,6 +33,7 @@ import { CategoryChip } from "../components/gallery/CategoryChip";
 import { GalleryTorrentsDialog } from "../components/gallery/GalleryTorrentsDialog";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { requestReaderFullscreenIfEnabled } from "../domain/reader/readerPrefs";
+import { routePreloadHandlers } from "../router/preload";
 
 function DetailSkeleton() {
   return (
@@ -328,6 +329,7 @@ export function GalleryDetailPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="primary"
+                {...routePreloadHandlers(`/reader/${id}/${token}`)}
                 onClick={() => {
                   // Still inside the click, so the browser accepts the native
                   // fullscreen request when the preference is on.

@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { memo, useState, useRef, useEffect, useMemo } from "react";
 import { cn } from "@cloudflare/kumo";
 import { CategoryChip } from "./CategoryChip";
+import { routePreloadHandlers } from "../../router/preload";
 
 const TAG_POPOVER_WIDTH = 224;
 const VIEWPORT_MARGIN = 8;
@@ -211,7 +212,12 @@ export const GalleryCard = memo(function GalleryCard({
   return (
     <div className="gallery-card group relative">
       <div className="relative">
-        <Link to={galleryHref} aria-label={gallery.title} className="block">
+        <Link
+          {...routePreloadHandlers(galleryHref)}
+          to={galleryHref}
+          aria-label={gallery.title}
+          className="block"
+        >
           <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-kumo-recessed ring-1 ring-kumo-hairline/70 transition duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[var(--app-shadow-md)]">
             {image ? (
               <img
@@ -300,7 +306,7 @@ export const GalleryCard = memo(function GalleryCard({
         )}
       </div>
 
-      <Link to={galleryHref} className="block">
+      <Link {...routePreloadHandlers(galleryHref)} to={galleryHref} className="block">
         <div className="mt-2 space-y-1.5">
           {/* Two lines are always reserved (and clamped) so every card's
               category row starts at the same height. */}

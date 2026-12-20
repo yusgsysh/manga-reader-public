@@ -12,6 +12,7 @@ import {
 } from "./nav";
 import { useNavigationContext } from "../../context/navigation";
 import { useAuth } from "../../context/auth";
+import { routePreloadHandlers } from "../../router/preload";
 
 function TopNavLink({
   item,
@@ -25,6 +26,7 @@ function TopNavLink({
   const Icon = item.icon;
   return (
     <Link
+      {...routePreloadHandlers(item.to)}
       to={item.to}
       aria-current={active ? "page" : undefined}
       aria-label={iconOnly ? item.label : undefined}
@@ -79,6 +81,7 @@ export function Header() {
           </IconButton>
 
           <Link
+            {...routePreloadHandlers("/")}
             to="/"
             aria-label="Manga Reader 首页"
             className="mr-2 hidden shrink-0 items-center rounded-lg py-1 pr-1 lg:flex"
@@ -96,6 +99,7 @@ export function Header() {
           </nav>
 
           <Link
+            {...routePreloadHandlers("/")}
             to="/"
             aria-label="Manga Reader 首页"
             className="flex flex-1 items-center justify-center rounded-lg py-1 lg:hidden"
@@ -125,6 +129,7 @@ export function Header() {
           </div>
 
           <IconButton
+            {...routePreloadHandlers("/search")}
             label="搜索"
             onClick={() => navigate("/search")}
             className="lg:hidden"

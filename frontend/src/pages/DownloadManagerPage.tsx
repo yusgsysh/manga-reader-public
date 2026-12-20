@@ -34,6 +34,7 @@ import {
 import type { PrefillJob, PrefillStatus } from "../types/prefill";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useLastListRoute } from "../hooks/useLastListRoute";
+import { routePreloadHandlers } from "../router/preload";
 
 function statusBadgeVariant(
   status: PrefillStatus,
@@ -167,6 +168,7 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-kumo-subtle">
         {job.gallery_id !== null && job.token && (
           <Link
+            {...routePreloadHandlers(`/gallery/${job.gallery_id}/${job.token}`)}
             to={`/gallery/${job.gallery_id}/${job.token}`}
             className="rounded font-medium text-[var(--app-accent)] hover:underline"
           >
