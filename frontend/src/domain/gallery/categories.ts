@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
 import type { GalleryCategory } from "../../types/gallery";
 
-// Category colors are copied from the ExHentai/E-Hentai stylesheet
-// (https://e-hentai.org/z/0381/g.css): `.ct1`–`.cta`. The two sites share the
-// same frontend, so these match the source category pills exactly.
+// Muted category palette matching the reference E-Hentai category selector.
+// All fills are dark enough to share a single white ink with no per-chip
+// contrast switching, so chips read as one consistent visual system.
 interface CategoryMeta {
   label: string;
   from: string;
@@ -12,17 +12,17 @@ interface CategoryMeta {
 }
 
 export const CATEGORY_META: Record<GalleryCategory, CategoryMeta> = {
-  doujinshi: { label: "Doujinshi", from: "#fc4e4e", to: "#f26f5f", border: "#fc4e4e" },
-  manga: { label: "Manga", from: "#e78c1a", to: "#fcb417", border: "#e78c1a" },
-  artistcg: { label: "Artist CG", from: "#c7bf07", to: "#dde500", border: "#c7bf07" },
-  gamecg: { label: "Game CG", from: "#1a9317", to: "#05bf0b", border: "#1a9317" },
-  western: { label: "Western", from: "#5dc13b", to: "#14e723", border: "#5dc13b" },
-  "non-h": { label: "Non-H", from: "#0f9ebd", to: "#08d7e2", border: "#0f9ebd" },
-  "image-set": { label: "Image Set", from: "#2756aa", to: "#5f5fff", border: "#2756aa" },
-  cosplay: { label: "Cosplay", from: "#8800c3", to: "#9755f5", border: "#8800c3" },
-  asianporn: { label: "Asian Porn", from: "#b452a5", to: "#fe93ff", border: "#b452a5" },
-  misc: { label: "Misc", from: "#707070", to: "#9e9e9e", border: "#707070" },
-  other: { label: "Other", from: "#707070", to: "#9e9e9e", border: "#707070" },
+  doujinshi: { label: "Doujinshi", from: "#9e2720", to: "#9e2720", border: "#9e2720" },
+  manga: { label: "Manga", from: "#db6c24", to: "#db6c24", border: "#db6c24" },
+  artistcg: { label: "Artist CG", from: "#d38f1d", to: "#d38f1d", border: "#d38f1d" },
+  gamecg: { label: "Game CG", from: "#6a936d", to: "#6a936d", border: "#6a936d" },
+  western: { label: "Western", from: "#ab9f60", to: "#ab9f60", border: "#ab9f60" },
+  "non-h": { label: "Non-H", from: "#5fa9cf", to: "#5fa9cf", border: "#5fa9cf" },
+  "image-set": { label: "Image Set", from: "#325ca2", to: "#325ca2", border: "#325ca2" },
+  cosplay: { label: "Cosplay", from: "#6a32a2", to: "#6a32a2", border: "#6a32a2" },
+  asianporn: { label: "Asian Porn", from: "#a23282", to: "#a23282", border: "#a23282" },
+  misc: { label: "Misc", from: "#777777", to: "#777777", border: "#777777" },
+  other: { label: "Other", from: "#777777", to: "#777777", border: "#777777" },
 };
 
 // Source order: row one is doujinshi → western, row two is non-h → misc.
@@ -73,43 +73,11 @@ export function toggleIncludedCategory(
   return ALL_CATEGORY_VALUES.filter((value) => next.includes(value));
 }
 
-// Picks the higher-contrast ink for a fill colour (WCAG sRGB luminance). The
-// source palette includes bright yellow/green gaps where white text is
-// unreadable, so the app keeps the source fill but adapts the text colour.
-function relativeLuminance(hex: string): number {
-  const value = hex.replace("#", "");
-  const full =
-    value.length === 3
-      ? value
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : value;
-  const n = Number.parseInt(full, 16);
-  if (!Number.isFinite(n)) return 0;
-  const channel = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return (
-    0.2126 * channel((n >> 16) & 255) +
-    0.7152 * channel((n >> 8) & 255) +
-    0.0722 * channel(n & 255)
-  );
-}
-
-export function readableInkOn(background: string): string {
-  // White wins only on genuinely dark fills; warm/bright category colours get
-  // near-black ink instead.
-  return relativeLuminance(background) > 0.179 ? "#000000" : "#ffffff";
-}
-
-// Mirrors the source category color. The app keeps its own pill shape and
-// typography; only the fill color is taken from the source `.ct*` classes.
+// Uniform white ink on every category fill keeps chips visually consistent.
 export function categoryPillStyle(category?: string): CSSProperties {
   const meta = categoryMeta(category);
   return {
     backgroundColor: meta.from,
-    color: readableInkOn(meta.from),
+    color: "#ffffff",
   };
 }
