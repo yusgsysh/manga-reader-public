@@ -11,8 +11,18 @@ export function AppLayout() {
   return (
     <div className="min-h-dvh bg-kumo-base text-kumo-default">
       <ScrollRestoration />
+      <a
+        href="#main-content"
+        className="sr-only z-[100] rounded-lg bg-kumo-elevated px-3 py-2 text-sm font-medium text-kumo-default shadow-[var(--app-shadow-md)] ring-1 ring-kumo-hairline focus:not-sr-only focus:fixed focus:top-[calc(0.75rem+env(safe-area-inset-top))] focus:left-3"
+      >
+        跳到主要内容
+      </a>
       <Header />
-      <main className="app-container pt-3 pb-6 md:pt-4 md:pb-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="app-container scroll-mt-20 pt-5 pb-10 focus:outline-none md:pt-6 md:pb-14"
+      >
         {/*
           This boundary covers the route's lazy chunk. Its fallback is a
           layout-shaped skeleton (not a full-screen spinner) so a refresh

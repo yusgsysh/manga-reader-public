@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Input, Loader } from "@cloudflare/kumo";
+import { Button, Input, Loader, Select } from "@cloudflare/kumo";
 import { CircleNotch, Key, Plus, Power, Trash } from "@phosphor-icons/react";
 import {
   createUser,
@@ -140,7 +140,7 @@ function UserRow({ user }: { user: AdminUser }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            size="sm"
+            
             variant="secondary"
             onClick={() =>
               roleMutation.mutate(user.role === "admin" ? "user" : "admin")
@@ -150,7 +150,7 @@ function UserRow({ user }: { user: AdminUser }) {
             {user.role === "admin" ? "降为普通用户" : "设为管理员"}
           </Button>
           <Button
-            size="sm"
+            
             variant="secondary"
             onClick={() => setResetOpen((open) => !open)}
           >
@@ -158,7 +158,7 @@ function UserRow({ user }: { user: AdminUser }) {
             重置密码
           </Button>
           <Button
-            size="sm"
+            
             variant="secondary"
             onClick={() =>
               toggle.mutate(user.status === "active" ? "disabled" : "active")
@@ -169,7 +169,7 @@ function UserRow({ user }: { user: AdminUser }) {
             {user.status === "active" ? "禁用" : "启用"}
           </Button>
           <Button
-            size="sm"
+            
             variant="secondary"
             onClick={() => remove.mutate()}
             disabled={remove.isPending || isSelf}
@@ -185,13 +185,14 @@ function UserRow({ user }: { user: AdminUser }) {
           <Input
             aria-label="新密码"
             type="password"
+            autoComplete="new-password"
             placeholder="新密码，至少 8 位"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             className="max-w-xs"
           />
           <Button
-            size="sm"
+            
             onClick={() => reset.mutate()}
             disabled={password.length < 8 || reset.isPending}
           >
@@ -244,31 +245,50 @@ export function UserManagementSection() {
       <div className="space-y-4">
         <div className="card-surface space-y-3 p-4">
           <h3 className="text-xs font-medium text-kumo-subtle">创建用户</h3>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Input
-              aria-label="用户名"
-              placeholder="用户名"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-            <Input
-              aria-label="初始密码"
-              type="password"
-              placeholder="密码（至少 8 位）"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <select
-              aria-label="角色"
-              value={role}
-              onChange={(event) => setRole(event.target.value as UserRole)}
-              className="rounded-lg border border-kumo-hairline bg-kumo-base px-3 py-2 text-sm text-kumo-default"
-            >
-              <option value="user">普通用户</option>
-              <option value="admin">管理员</option>
-            </select>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label htmlFor="new-user-username" className="field-label">
+                用户名
+              </label>
+              <Input
+                id="new-user-username"
+                aria-label="用户名"
+                placeholder="用户名"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="new-user-password" className="field-label">
+                初始密码
+              </label>
+              <Input
+                id="new-user-password"
+                aria-label="初始密码"
+                type="password"
+                placeholder="密码（至少 8 位）"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="new-user-role" className="field-label">
+                角色
+              </label>
+              <Select
+                id="new-user-role"
+                aria-label="角色"
+                value={role}
+                onValueChange={(next) => setRole((next ?? "user") as UserRole)}
+                items={[
+                  { value: "user", label: "普通用户" },
+                  { value: "admin", label: "管理员" },
+                ]}
+                className="w-full"
+              />
+            </div>
           </div>
-          <Button onClick={() => create.mutate()} disabled={!canCreate} size="sm">
+          <Button onClick={() => create.mutate()} disabled={!canCreate} >
             {create.isPending ? (
               <CircleNotch className="mr-1 size-3.5 animate-spin" />
             ) : (

@@ -100,7 +100,7 @@ export function JumpSeekPanel({
             render={
               <Button
                 variant="secondary"
-                size="sm"
+                
                 disabled={disabled}
                 className="w-full justify-start"
               />
@@ -123,7 +123,7 @@ export function JumpSeekPanel({
             return (
               <Button
                 key={jump.value}
-                size="sm"
+                
                 variant={selected ? "secondary" : "ghost"}
                 aria-pressed={selected}
                 disabled={disabled}
@@ -154,7 +154,7 @@ export function JumpSeekPanel({
       {active && (
         <Button
           variant="ghost"
-          size="sm"
+          
           onClick={handleClear}
           disabled={disabled}
           className="text-kumo-subtle"

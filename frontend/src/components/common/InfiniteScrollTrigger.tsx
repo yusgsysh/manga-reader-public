@@ -25,7 +25,7 @@ export function InfiniteScrollTrigger({
   if (isFetchNextPageError) {
     return (
       <div className="flex min-h-12 items-center justify-center py-6">
-        <Button variant="secondary" size="sm" onClick={() => fetchNextPage()}>
+        <Button variant="secondary" onClick={() => fetchNextPage()}>
           加载失败，点击重试
         </Button>
       </div>

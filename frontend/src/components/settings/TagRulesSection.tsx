@@ -15,7 +15,7 @@ import type {
   TagSyncSide,
 } from "../../api/tagSettings";
 import { useTagTranslation } from "../../hooks/tag/useTagTranslation";
-import { Section, useToast } from "../ui";
+import { ConfirmDialog, Section, useToast } from "../ui";
 
 type TagSuggestion = { namespace: string; tag: string; translation: string };
 
@@ -138,7 +138,7 @@ function TagPicker({
       />
       {suggestions.length > 0 && !disabled && (
         <div
-          className="absolute left-0 right-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl border border-kumo-hairline bg-kumo-elevated shadow-lg"
+          className="absolute top-full right-0 left-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-kumo-hairline bg-kumo-elevated p-1 shadow-[var(--app-shadow-lg)]"
           role="listbox"
         >
           {suggestions.map((s, index) => (
@@ -148,7 +148,7 @@ function TagPicker({
               role="option"
               aria-selected={index === selectedIndex}
               className={cn(
-                "flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-kumo-tint",
+                "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-kumo-tint",
                 index === selectedIndex ? "bg-kumo-tint" : "",
               )}
               onClick={() => pick(s)}
@@ -218,7 +218,7 @@ function RuleRow({
           disabled={busy}
           onChange={() => onActionChange(rule.tag, "like")}
           aria-label={`将 ${rule.tag} 标为喜欢`}
-          className="accent-blue-500"
+          className="[accent-color:var(--app-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
         />
         喜欢
       </label>
@@ -229,7 +229,7 @@ function RuleRow({
           disabled={busy}
           onChange={() => onActionChange(rule.tag, "dislike")}
           aria-label={`将 ${rule.tag} 标为不喜欢`}
-          className="accent-red-500"
+          className="accent-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
         />
         不喜欢
       </label>
@@ -263,9 +263,9 @@ function RuleRow({
         onClick={() => onRemove(rule.tag)}
         disabled={busy}
         aria-label={`删除 ${rule.tag}`}
-        className="ml-auto rounded-full p-1 text-kumo-subtle transition-opacity hover:opacity-70 disabled:opacity-40"
+        className="ml-auto rounded-lg p-2 text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
       >
-        <X className="size-4" weight="bold" />
+        <X className="size-4" weight="bold" aria-hidden />
       </button>
     </div>
   );
@@ -617,7 +617,7 @@ export function TagRulesSection() {
         </Dialog>
       </Dialog.Root>
 
-      <Dialog.Root
+      <ConfirmDialog
         open={pendingDeletes !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -625,37 +625,21 @@ export function TagRulesSection() {
             setDeleteDismissed(true);
           }
         }}
+        title="从源站删除标签"
+        description={`源站有 ${pendingDeletes?.length ?? 0} 个本地没有的标签，同步将把它们从源站 My Tags 删除：`}
+        confirmLabel="确认删除"
+        destructive
+        loading={syncMutation.isPending}
+        onConfirm={confirmPendingDeletes}
       >
-        <Dialog className="w-[min(92vw,28rem)] p-6">
-          <Dialog.Title className="text-base font-semibold">
-            从源站删除标签
-          </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-            源站有 {pendingDeletes?.length ?? 0} 个本地没有的标签，同步将把
-            它们从源站 My Tags 删除：
-          </Dialog.Description>
-          <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-xs">
-            {pendingDeletes?.map((tag) => (
-              <li key={tag} className="rounded bg-kumo-recessed px-2 py-1">
-                <span className="font-mono">{tag}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary">取消</Button>} />
-            <Button
-              variant="destructive"
-              onClick={confirmPendingDeletes}
-              disabled={syncMutation.isPending}
-            >
-              {syncMutation.isPending && (
-                <CircleNotch className="mr-1 size-4 animate-spin" />
-              )}
-              确认删除
-            </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+        <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-xs">
+          {pendingDeletes?.map((tag) => (
+            <li key={tag} className="rounded bg-kumo-recessed px-2 py-1">
+              <span className="font-mono">{tag}</span>
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </>
   );
 }

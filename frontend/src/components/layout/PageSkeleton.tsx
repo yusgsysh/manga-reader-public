@@ -36,7 +36,7 @@ export function PageSkeleton() {
   if (LISTING_ROUTES.has(pathname)) {
     return (
       <div>
-        {ACTION_ROUTES.has(pathname) ? <HeaderActionsSkeleton /> : null}
+        <ListingHeaderSkeleton hasActions={ACTION_ROUTES.has(pathname)} />
         <GalleryGridSkeleton />
       </div>
     );
@@ -44,22 +44,38 @@ export function PageSkeleton() {
   return <BlockSkeleton />;
 }
 
-// Mirrors PageHeader's action row: two size-8 icon buttons (AdvancedSearchMenu
-// and JumpSeekMenu) with the same mb-2 / gap-2 metrics.
+function ListingHeaderSkeleton({ hasActions }: { hasActions: boolean }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 sm:mb-6">
+      <div className="min-w-0 flex-1 basis-56 space-y-2">
+        <Skeleton className="h-8 w-28" />
+        <Skeleton className="h-4 w-56 max-w-full" />
+      </div>
+      {hasActions ? <HeaderActionsSkeleton /> : null}
+    </div>
+  );
+}
+
+// Mirrors PageHeader's action row: two icon buttons (AdvancedSearchMenu and
+// JumpSeekMenu).
 function HeaderActionsSkeleton() {
   return (
-    <div className="mb-2 flex items-center justify-end gap-2">
+    <div className="flex items-center gap-2">
       <Skeleton className="size-8 rounded-lg" />
       <Skeleton className="size-8 rounded-lg" />
     </div>
   );
 }
 
-// Search puts a sticky field + category card above its results, so a bare grid
-// here would jump once the real page mounts.
+// Search puts a title, sticky field and category card above its results, so a
+// bare grid here would jump once the real page mounts.
 function SearchSkeleton() {
   return (
     <div className="space-y-5">
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-24" />
+        <Skeleton className="h-4 w-64 max-w-full" />
+      </div>
       <div className="flex gap-2">
         <Skeleton className="h-9 flex-1" />
         <Skeleton className="h-9 w-24" />
@@ -73,7 +89,7 @@ function SearchSkeleton() {
 function BlockSkeleton() {
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <Skeleton className="h-8 w-40" />
+      <Skeleton className="mb-6 h-8 w-40" />
       <Skeleton className="h-24 rounded-xl" />
       <Skeleton className="h-24 rounded-xl" />
       <Skeleton className="h-24 rounded-xl" />

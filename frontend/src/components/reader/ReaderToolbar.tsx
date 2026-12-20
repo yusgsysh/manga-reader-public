@@ -17,11 +17,11 @@ import {
   SquaresFour,
   X,
 } from "@phosphor-icons/react";
-import { cn } from "@cloudflare/kumo";
+import { Select, cn } from "@cloudflare/kumo";
 import type { ViewerSettings } from "@yui540/comimi-react";
 import type { ReaderSettings } from "../../domain/reader/readerSettings";
 import { useReaderPreferences } from "../../hooks/reader/useReaderPreferences";
-import { IconButton } from "../ui";
+import { IconButton, ToggleSwitch } from "../ui";
 import { ReaderPageList, ReaderShortcuts } from "./ReaderToolbarPanels";
 
 const AUTO_TURN_SECONDS = [3, 5, 8, 10, 15, 20, 30];
@@ -156,7 +156,7 @@ function Panel({
       role="dialog"
       aria-label={label}
       className={cn(
-        "reader-panel reader-panel-enter absolute top-full right-2 z-[1002] mt-1 space-y-4 rounded-2xl border border-kumo-hairline bg-kumo-base p-4 shadow-xl",
+        "reader-panel reader-panel-enter absolute top-full right-2 z-[1002] mt-1 max-h-[calc(100dvh-6.5rem)] space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-kumo-hairline bg-kumo-base p-4 shadow-[var(--app-shadow-lg)]",
         wide
           ? "w-[min(30rem,calc(100vw-1rem))]"
           : "w-[min(22rem,calc(100vw-1rem))]",
@@ -167,7 +167,7 @@ function Panel({
     >
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-kumo-default">{label}</h2>
-        <IconButton label="关闭" size="sm" onClick={onClose}>
+        <IconButton label="关闭"  onClick={onClose}>
           <X className="size-4" weight="bold" />
         </IconButton>
       </div>
@@ -379,26 +379,11 @@ export function ReaderToolbar({
                 <span className="text-sm font-medium text-kumo-default">
                   开始阅读时自动全屏
                 </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoFullscreenOnStart}
-                  aria-label="开始阅读时自动全屏"
-                  onClick={() => setAutoFullscreenOnStart(!autoFullscreenOnStart)}
-                  className={cn(
-                    "relative h-6 w-11 shrink-0 rounded-full transition-colors",
-                    autoFullscreenOnStart
-                      ? "bg-[var(--app-accent)]"
-                      : "bg-kumo-recessed",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
-                      autoFullscreenOnStart && "translate-x-5",
-                    )}
-                  />
-                </button>
+                <ToggleSwitch
+                  label="开始阅读时自动全屏"
+                  checked={autoFullscreenOnStart}
+                  onCheckedChange={setAutoFullscreenOnStart}
+                />
               </div>
               <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">
                 从画廊点「开始阅读」时直接进入全屏；浏览器不允许时至少占满窗口。
@@ -445,52 +430,35 @@ export function ReaderToolbar({
               <span className="text-sm font-medium text-kumo-default">
                 显示封面页
               </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={viewerSettings?.hasCover ?? false}
-                aria-label="显示封面页"
-                onClick={() =>
-                  onUpdateSettings({ hasCover: !viewerSettings?.hasCover })
-                }
+              <ToggleSwitch
+                label="显示封面页"
+                checked={viewerSettings?.hasCover ?? false}
                 disabled={!viewerSettings}
-                className={cn(
-                  "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50",
-                  viewerSettings?.hasCover
-                    ? "bg-[var(--app-accent)]"
-                    : "bg-kumo-recessed",
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
-                    viewerSettings?.hasCover && "translate-x-5",
-                  )}
-                />
-              </button>
+                onCheckedChange={(checked) =>
+                  onUpdateSettings({ hasCover: checked })
+                }
+              />
             </div>
 
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-kumo-default">
                 自动翻页间隔
               </span>
-              <select
+              <Select
                 aria-label="自动翻页间隔"
-                value={intervalSeconds}
-                onChange={(event) =>
+                value={String(intervalSeconds)}
+                onValueChange={(next) =>
                   onUpdateSettings({
-                    autoPageTurnIntervalMs: Number(event.target.value) * 1000,
+                    autoPageTurnIntervalMs: Number(next ?? intervalSeconds) * 1000,
                   })
                 }
                 disabled={!viewerSettings}
-                className="rounded-lg border border-kumo-hairline bg-kumo-base px-2 py-1 text-sm text-kumo-default disabled:opacity-50"
-              >
-                {AUTO_TURN_SECONDS.map((seconds) => (
-                  <option key={seconds} value={seconds}>
-                    {seconds} 秒
-                  </option>
-                ))}
-              </select>
+                items={AUTO_TURN_SECONDS.map((seconds) => ({
+                  value: String(seconds),
+                  label: `${seconds} 秒`,
+                }))}
+                className="w-24"
+              />
             </div>
           </Panel>
         )}

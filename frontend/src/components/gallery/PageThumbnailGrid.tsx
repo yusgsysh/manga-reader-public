@@ -59,7 +59,7 @@ function PageThumbnail({
           <div className="skeleton-shimmer h-full w-full bg-kumo-recessed" />
         </div>
       )}
-      <span className="page-thumb-number">{index + 1}</span>
+      <span className="page-thumb-number tnum">{index + 1}</span>
     </Link>
   );
 }

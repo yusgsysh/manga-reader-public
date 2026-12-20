@@ -30,7 +30,7 @@ function TopNavLink({
       aria-label={iconOnly ? item.label : undefined}
       title={iconOnly ? item.label : undefined}
       className={cn(
-        "flex items-center rounded-lg transition-colors",
+        "flex items-center rounded-lg transition-colors duration-150",
         iconOnly
           ? "size-9 justify-center"
           : "gap-2 px-3 py-1.5 text-sm font-medium whitespace-nowrap",
@@ -42,6 +42,7 @@ function TopNavLink({
       <Icon
         className={iconOnly ? "size-5" : "size-4"}
         weight={active ? "fill" : "regular"}
+        aria-hidden
       />
       {!iconOnly && <span>{item.label}</span>}
     </Link>
@@ -52,10 +53,7 @@ export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
   const { lastListRoute } = useNavigationContext();
-  const {
-    logout,
-    isLoggingOut,
-  } = useAuth();
+  const { logout, isLoggingOut } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isActive = (to: string) =>
@@ -69,14 +67,24 @@ export function Header() {
         falls back to the compact menu / logo / search layout.
       */}
       <header className="sticky top-0 z-50 border-b border-kumo-hairline bg-kumo-base/95 pt-[env(safe-area-inset-top)]">
-        <div className="app-container flex h-14 items-center gap-2">
+        <div className="app-container flex h-[var(--app-header-height)] items-center gap-2">
           <IconButton
             label="打开菜单"
+            aria-expanded={drawerOpen}
+            aria-controls="mobile-nav-drawer"
             onClick={() => setDrawerOpen(true)}
             className="lg:hidden"
           >
             <List className="size-5" weight="bold" />
           </IconButton>
+
+          <Link
+            to="/"
+            aria-label="Manga Reader 首页"
+            className="mr-2 hidden shrink-0 items-center rounded-lg py-1 pr-1 lg:flex"
+          >
+            <Logo withText />
+          </Link>
 
           <nav
             aria-label="主导航"
@@ -90,7 +98,7 @@ export function Header() {
           <Link
             to="/"
             aria-label="Manga Reader 首页"
-            className="flex flex-1 items-center justify-center lg:hidden"
+            className="flex flex-1 items-center justify-center rounded-lg py-1 lg:hidden"
           >
             <Logo />
           </Link>

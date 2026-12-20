@@ -5,8 +5,30 @@ import {
   categoryLabel,
   categoryPillStyle,
   normalizeIncludedCategories,
+  readableInkOn,
   toggleIncludedCategory,
 } from "./categories";
+
+function luminance(hex: string): number {
+  const n = Number.parseInt(hex.replace("#", ""), 16);
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel((n >> 16) & 255) +
+    0.7152 * channel((n >> 8) & 255) +
+    0.0722 * channel(n & 255)
+  );
+}
+
+function contrast(foreground: string, background: string): number {
+  const a = luminance(foreground);
+  const b = luminance(background);
+  const light = Math.max(a, b);
+  const dark = Math.min(a, b);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 describe("category metadata", () => {
   it("maps every backend category value to a source color", () => {
@@ -24,7 +46,16 @@ describe("category metadata", () => {
     expect(categoryPillStyle("manga").backgroundColor).toBe("#e78c1a");
     expect(categoryPillStyle("image-set").backgroundColor).toBe("#2756aa");
     expect(categoryPillStyle("asianporn").backgroundColor).toBe("#b452a5");
-    expect(categoryPillStyle("doujinshi").color).toBe("#ffffff");
+  });
+
+  it("chooses a readable ink for every category fill", () => {
+    for (const value of ALL_CATEGORY_VALUES) {
+      const meta = CATEGORY_META[value];
+      const ink = readableInkOn(meta.from);
+      expect(contrast(ink, meta.from)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(categoryPillStyle("doujinshi").color).toBe("#000000");
+    expect(categoryPillStyle("image-set").color).toBe("#ffffff");
   });
 
   it("resolves labels and falls back to Other", () => {

@@ -64,12 +64,12 @@ function RecoveryCodesPanel({
         ))}
       </div>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        <Button size="sm" variant="secondary" onClick={() => void copyAll()}>
+        <Button  variant="secondary" onClick={() => void copyAll()}>
           <Copy className="mr-1 size-3.5" />
           复制全部
         </Button>
         {onDismiss && (
-          <Button size="sm" onClick={onDismiss}>
+          <Button  onClick={onDismiss}>
             我已保存
           </Button>
         )}
@@ -199,7 +199,7 @@ export function TotpSection() {
                 )}
                 <span className="flex-1" />
                 <Button
-                  size="sm"
+                  
                   variant="secondary"
                   onClick={() => setRegenOpen(true)}
                 >
@@ -207,7 +207,7 @@ export function TotpSection() {
                   重新生成恢复码
                 </Button>
                 <Button
-                  size="sm"
+                  
                   variant="secondary"
                   onClick={() => setDisableOpen(true)}
                 >
@@ -258,11 +258,12 @@ export function TotpSection() {
               </div>
 
               <div className="space-y-2 border-t border-kumo-hairline pt-3">
-                <div className="text-xs font-medium text-kumo-subtle">
+                <label htmlFor="enable-totp-code" className="field-label">
                   输入验证器当前显示的 6 位验证码
-                </div>
+                </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
+                    id="enable-totp-code"
                     aria-label="验证码"
                     inputMode="numeric"
                     autoComplete="one-time-code"
@@ -274,7 +275,7 @@ export function TotpSection() {
                     disabled={enable.isPending}
                   />
                   <Button
-                    size="sm"
+                    
                     onClick={() => enable.mutate()}
                     disabled={enable.isPending || enableCode.trim().length !== 6}
                   >
@@ -286,7 +287,7 @@ export function TotpSection() {
                     确认启用
                   </Button>
                   <Button
-                    size="sm"
+                    
                     variant="secondary"
                     onClick={() => {
                       setSetup(null);
@@ -310,7 +311,7 @@ export function TotpSection() {
               </p>
               <div className="flex justify-end">
                 <Button
-                  size="sm"
+                  
                   onClick={() => begin.mutate()}
                   disabled={begin.isPending}
                 >
@@ -340,25 +341,37 @@ export function TotpSection() {
           <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
             关闭后仅凭密码即可登录。请输入当前密码以及一个验证码或恢复码确认。
           </Dialog.Description>
-          <Input
-            aria-label="当前密码"
-            type="password"
-            autoComplete="current-password"
-            className="mt-3 h-10 w-full"
-            placeholder="当前密码"
-            value={disablePassword}
-            onChange={(event) => setDisablePassword(event.target.value)}
-            disabled={disable.isPending}
-          />
-          <Input
-            aria-label="验证码或恢复码"
-            autoComplete="one-time-code"
-            className="mt-2 h-10 w-full text-center tracking-[0.1em]"
-            placeholder="验证码或恢复码"
-            value={disableCode}
-            onChange={(event) => setDisableCode(event.target.value)}
-            disabled={disable.isPending}
-          />
+          <div className="mt-4">
+            <label htmlFor="disable-totp-password" className="field-label">
+              当前密码
+            </label>
+            <Input
+              id="disable-totp-password"
+              aria-label="当前密码"
+              type="password"
+              autoComplete="current-password"
+              className="h-10 w-full"
+              placeholder="当前密码"
+              value={disablePassword}
+              onChange={(event) => setDisablePassword(event.target.value)}
+              disabled={disable.isPending}
+            />
+          </div>
+          <div className="mt-3">
+            <label htmlFor="disable-totp-code" className="field-label">
+              验证码或恢复码
+            </label>
+            <Input
+              id="disable-totp-code"
+              aria-label="验证码或恢复码"
+              autoComplete="one-time-code"
+              className="h-10 w-full text-center tracking-[0.1em]"
+              placeholder="验证码或恢复码"
+              value={disableCode}
+              onChange={(event) => setDisableCode(event.target.value)}
+              disabled={disable.isPending}
+            />
+          </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={closeDialogs} disabled={disable.isPending}>
               取消
@@ -393,28 +406,40 @@ export function TotpSection() {
           <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
             旧恢复码会立即全部失效。需要密码和当前验证码确认。
           </Dialog.Description>
-          <div className="mt-3 space-y-2">
-            <Input
-              aria-label="当前密码"
-              type="password"
-              autoComplete="current-password"
-              className="h-10 w-full"
-              placeholder="当前密码"
-              value={regenPassword}
-              onChange={(event) => setRegenPassword(event.target.value)}
-              disabled={regenerate.isPending}
-            />
-            <Input
-              aria-label="验证码"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              className="h-10 w-full text-center tracking-[0.2em]"
-              placeholder="身份验证器验证码"
-              value={regenCode}
-              onChange={(event) => setRegenCode(event.target.value)}
-              disabled={regenerate.isPending}
-            />
+          <div className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="regen-totp-password" className="field-label">
+                当前密码
+              </label>
+              <Input
+                id="regen-totp-password"
+                aria-label="当前密码"
+                type="password"
+                autoComplete="current-password"
+                className="h-10 w-full"
+                placeholder="当前密码"
+                value={regenPassword}
+                onChange={(event) => setRegenPassword(event.target.value)}
+                disabled={regenerate.isPending}
+              />
+            </div>
+            <div>
+              <label htmlFor="regen-totp-code" className="field-label">
+                验证码
+              </label>
+              <Input
+                id="regen-totp-code"
+                aria-label="验证码"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                className="h-10 w-full text-center tracking-[0.2em]"
+                placeholder="身份验证器验证码"
+                value={regenCode}
+                onChange={(event) => setRegenCode(event.target.value)}
+                disabled={regenerate.isPending}
+              />
+            </div>
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={closeDialogs} disabled={regenerate.isPending}>

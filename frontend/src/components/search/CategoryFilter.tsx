@@ -16,7 +16,11 @@ export function CategoryFilter({
   className,
 }: CategoryFilterProps) {
   return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
+    <div
+      role="group"
+      aria-label="分类筛选"
+      className={cn("flex flex-wrap gap-1.5", className)}
+    >
       {CATEGORIES.map((cat) => {
         const active = included.includes(cat.value);
         return (
@@ -28,10 +32,8 @@ export function CategoryFilter({
             disabled={disabled}
             style={active ? categoryPillStyle(cat.value) : undefined}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50",
-              active
-                ? "border-transparent"
-                : "border-kumo-hairline text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default",
+              "filter-pill disabled:opacity-50",
+              active && "border-transparent",
             )}
           >
             {cat.label}

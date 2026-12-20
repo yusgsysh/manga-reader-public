@@ -28,42 +28,32 @@ export function PopularPage() {
     [data],
   );
 
-  if (isLoading) {
-    return <GalleryGridSkeleton />;
-  }
-
-  if (error) {
-    return (
-      <ErrorState
-        message={error.message || "无法加载热门内容"}
-        onRetry={() => refetch()}
-      />
-    );
-  }
-
-  if (galleries.length === 0) {
-    return (
-      <div>
-        <PageHeader
-          title="热门"
-        />
-        <EmptyState message="暂无热门 Gallery" />
-      </div>
-    );
-  }
-
   return (
     <div>
       <PageHeader
         title="热门"
+        description="近期热度最高的画廊。"
       />
-      <GalleryGrid galleries={galleries} />
-      <InfiniteScrollTrigger
-        hasNextPage={!!hasNextPage}
-        isFetchingNextPage={isFetchingNextPage}
-        isFetchNextPageError={isFetchNextPageError}
-        fetchNextPage={() => fetchNextPage()}
-      />
+      {isLoading ? (
+        <GalleryGridSkeleton />
+      ) : error ? (
+        <ErrorState
+          message={error.message || "无法加载热门内容"}
+          onRetry={() => refetch()}
+        />
+      ) : galleries.length === 0 ? (
+        <EmptyState message="暂无热门 Gallery" />
+      ) : (
+        <>
+          <GalleryGrid galleries={galleries} />
+          <InfiniteScrollTrigger
+            hasNextPage={!!hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
+            fetchNextPage={() => fetchNextPage()}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -19,16 +19,24 @@ export function Section({
   return (
     <section className={cn("space-y-3", className)}>
       {(title || action) && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 basis-48">
             {title && (
-              <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+              <h2 className="text-[0.9375rem] leading-6 font-semibold tracking-tight text-kumo-default">
+                {title}
+              </h2>
             )}
             {description && (
-              <p className="mt-0.5 text-xs text-kumo-subtle">{description}</p>
+              <p className="mt-0.5 text-xs leading-5 text-kumo-subtle">
+                {description}
+              </p>
             )}
           </div>
-          {action}
+          {action && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {action}
+            </div>
+          )}
         </div>
       )}
       {children}

@@ -14,7 +14,7 @@ export function FilterChip({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full bg-[var(--app-chip-bg)] px-2.5 py-1 text-xs font-medium text-[var(--app-chip-fg)]",
+        "inline-flex min-h-7 items-center gap-1 rounded-full bg-[var(--app-chip-bg)] pr-1 pl-2.5 text-xs font-medium text-[var(--app-chip-fg)]",
         className,
       )}
     >
@@ -23,9 +23,9 @@ export function FilterChip({
         type="button"
         onClick={onRemove}
         aria-label={`移除筛选 ${label}`}
-        className="transition-opacity hover:opacity-70"
+        className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-black/10 focus-visible:outline-offset-1 dark:hover:bg-white/15"
       >
-        <X className="size-3" weight="bold" />
+        <X className="size-3" weight="bold" aria-hidden />
       </button>
     </span>
   );

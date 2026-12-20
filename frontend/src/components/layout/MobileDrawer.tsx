@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 import { AnimatePresence, m } from "motion/react";
 import { SignOut, X } from "@phosphor-icons/react";
 import { cn } from "@cloudflare/kumo";
-import { Logo } from "../ui";
+import { IconButton, Logo } from "../ui";
 import {
   PRIMARY_NAV,
   SECONDARY_NAV,
@@ -40,7 +40,11 @@ function DrawerLink({
           : "text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default",
       )}
     >
-      <Icon className="size-5 shrink-0" weight={active ? "fill" : "regular"} />
+      <Icon
+        className="size-5 shrink-0"
+        weight={active ? "fill" : "regular"}
+        aria-hidden
+      />
       {item.label}
     </Link>
   );
@@ -49,14 +53,16 @@ function DrawerLink({
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const location = useLocation();
   const panelRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const { lastListRoute } = useNavigationContext();
-  const {
-    logout,
-    isLoggingOut,
-  } = useAuth();
+  const { logout, isLoggingOut } = useAuth();
 
   useEffect(() => {
     if (!open) return;
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
@@ -67,6 +73,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
     return () => {
       document.body.style.overflow = previous;
       document.removeEventListener("keydown", onKeyDown);
+      restoreFocusRef.current?.focus();
     };
   }, [open, onClose]);
 
@@ -81,32 +88,32 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
             onClick={onClose}
+            aria-hidden
           />
           <m.div
+            id="mobile-nav-drawer"
             ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-label="导航菜单"
             tabIndex={-1}
-            className="absolute left-0 top-0 flex h-full w-[78vw] max-w-xs flex-col bg-kumo-elevated pt-[env(safe-area-inset-top)] shadow-2xl outline-none"
+            className="absolute top-0 left-0 flex h-full w-[78vw] max-w-xs flex-col border-r border-kumo-hairline bg-kumo-elevated pt-[env(safe-area-inset-top)] shadow-[var(--app-shadow-lg)] outline-none"
             initial={{ x: "-100%" }}
             animate={{ x: 0 }}
             exit={{ x: "-100%" }}
             transition={{ type: "tween", duration: 0.22, ease: "easeOut" }}
           >
-            <div className="flex h-14 items-center justify-between px-4">
-              <Logo />
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭菜单"
-                className="flex size-9 items-center justify-center rounded-lg text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
-              >
+            <div className="flex h-[var(--app-header-height)] items-center justify-between px-4">
+              <Logo withText />
+              <IconButton label="关闭菜单" onClick={onClose}>
                 <X className="size-5" weight="bold" />
-              </button>
+              </IconButton>
             </div>
 
-            <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3">
+            <nav
+              aria-label="站点导航"
+              className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 pt-1"
+            >
               {PRIMARY_NAV.map((item) => (
                 <DrawerLink
                   key={item.to}
@@ -138,7 +145,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 disabled={isLoggingOut}
                 className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-50"
               >
-                <SignOut className="size-5 shrink-0" />
+                <SignOut className="size-5 shrink-0" aria-hidden />
                 退出登录
               </button>
             </div>

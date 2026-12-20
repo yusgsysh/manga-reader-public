@@ -17,7 +17,7 @@ interface GalleryTorrentsDialogProps {
 }
 
 const DOWNLOAD_LINK_CLASS =
-  "inline-flex items-center gap-1.5 rounded-lg border border-kumo-hairline px-2.5 py-1 text-xs font-medium text-kumo-default transition-colors hover:bg-kumo-tint";
+  "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-kumo-hairline px-2.5 py-1 text-xs font-medium text-kumo-default transition-colors hover:bg-kumo-tint";
 
 function TorrentRow({
   id,
@@ -76,9 +76,10 @@ function TorrentRow({
           <button
             type="button"
             onClick={toggleInfo}
-            className="text-xs text-kumo-subtle transition-colors hover:text-kumo-default"
+            aria-expanded={openInfo}
+            className="min-h-8 rounded-lg px-2 text-xs text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
           >
-            {openInfo ? "收起详情" : "Information"}
+            {openInfo ? "收起详情" : "详细信息"}
           </button>
         </div>
       </div>
@@ -180,7 +181,7 @@ export function GalleryTorrentsDialog({
         <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">
           {loading && (
             <div className="flex justify-center py-8">
-              <Loader size={24} />
+              <Loader size={24} aria-label="正在加载种子" />
             </div>
           )}
           {error && <ErrorBanner message={error} />}

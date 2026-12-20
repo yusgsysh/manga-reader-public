@@ -34,7 +34,7 @@ export function JumpSeekMenu({
         render={
           <IconButton
             label={activeLabel(value)}
-            size="sm"
+            
             disabled={disabled}
             className={
               active

@@ -146,7 +146,7 @@ export function TagFilterInput({
         {showSuggestions && (
           <div
             ref={suggestionsRef}
-            className="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-xl border border-kumo-hairline bg-kumo-elevated shadow-lg"
+            className="absolute top-full right-0 left-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-kumo-hairline bg-kumo-elevated p-1 shadow-[var(--app-shadow-lg)]"
             role="listbox"
           >
             {suggestions.map((s, index) => (
@@ -156,16 +156,18 @@ export function TagFilterInput({
                 role="option"
                 aria-selected={index === selectedIndex}
                 className={cn(
-                  "flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-kumo-tint",
+                  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-kumo-tint",
                   index === selectedIndex ? "bg-kumo-tint" : "",
                 )}
                 onClick={() => addTag(`${s.namespace}:${s.tag}`)}
                 onMouseEnter={() => setSelectedIndex(index)}
               >
-                <span className="font-mono text-[11px] text-kumo-subtle">
+                <span className="truncate font-mono text-[11px] text-kumo-subtle">
                   {s.namespace}:{s.tag}
                 </span>
-                <span className="text-[11px]">{s.translation}</span>
+                <span className="shrink-0 text-[11px] text-kumo-default">
+                  {s.translation}
+                </span>
               </button>
             ))}
           </div>
@@ -204,9 +206,9 @@ export function TagFilterInput({
                   type="button"
                   onClick={() => onRemovePendingTag(tag)}
                   aria-label={`移除标签 ${tag}`}
-                  className="transition-opacity hover:opacity-70"
+                  className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-black/10 dark:hover:bg-white/15"
                 >
-                  <X className="size-3" weight="bold" />
+                  <X className="size-3" weight="bold" aria-hidden />
                 </button>
               </span>
             );

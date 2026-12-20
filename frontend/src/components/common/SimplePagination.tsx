@@ -18,30 +18,33 @@ export function SimplePagination({
   if (page === 0 && !hasMore) return null;
 
   return (
-    <div className="flex items-center justify-center gap-2 py-6">
+    <nav
+      aria-label="分页"
+      className="flex flex-wrap items-center justify-center gap-2 py-6"
+    >
       <Button
         variant="secondary"
-        size="sm"
         disabled={page === 0}
+        aria-label="上一页"
         onClick={() => onPageChange(page - 1)}
       >
-        <CaretLeft className="mr-1 size-4" weight="bold" />
-        上一页
+        <CaretLeft className="size-4" weight="bold" aria-hidden />
+        <span className="max-sm:sr-only">上一页</span>
       </Button>
-      <span className="px-4 text-sm text-kumo-subtle">
+      <span className="tnum px-3 text-sm text-kumo-subtle" aria-live="polite">
         {totalPages === undefined
           ? `第 ${page + 1} 页`
           : `${page + 1} / ${totalPages}`}
       </span>
       <Button
         variant="secondary"
-        size="sm"
         disabled={!hasMore}
+        aria-label="下一页"
         onClick={() => onPageChange(page + 1)}
       >
-        下一页
-        <CaretRight className="ml-1 size-4" weight="bold" />
+        <span className="max-sm:sr-only">下一页</span>
+        <CaretRight className="size-4" weight="bold" aria-hidden />
       </Button>
-    </div>
+    </nav>
   );
 }

@@ -166,7 +166,10 @@ export function ApiKeySection() {
       ) : (
         <div className="space-y-4">
           {plaintext && (
-            <div className="rounded-xl border border-kumo-success/30 bg-kumo-success/10 p-3">
+            <div
+              role="status"
+              className="rounded-xl border border-kumo-success/30 bg-kumo-success/10 p-3"
+            >
               <div className="text-xs font-medium text-kumo-success">
                 完整 API Key（只显示一次）
               </div>
@@ -174,7 +177,7 @@ export function ApiKeySection() {
                 {plaintext}
               </code>
               <Button
-                size="sm"
+                
                 variant="secondary"
                 className="mt-2"
                 onClick={() => {
@@ -191,9 +194,12 @@ export function ApiKeySection() {
             <h3 className="text-xs font-medium text-kumo-subtle">创建 API Key</h3>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-kumo-subtle">名称</div>
+              <div>
+                <label htmlFor="api-key-name" className="field-label">
+                  名称
+                </label>
                 <Input
+                  id="api-key-name"
                   aria-label="API Key 名称"
                   placeholder="例如 desktop-home"
                   maxLength={100}
@@ -202,10 +208,13 @@ export function ApiKeySection() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-kumo-subtle">有效期</div>
+              <div>
+                <label htmlFor="api-key-expiry" className="field-label">
+                  有效期
+                </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
+                    id="api-key-expiry"
                     value={expiry}
                     onValueChange={(next) => {
                       const value = next ?? "30";
@@ -222,7 +231,7 @@ export function ApiKeySection() {
                         render={
                           <Button
                             variant="secondary"
-                            size="sm"
+                            
                             className="justify-start"
                           />
                         }
@@ -270,7 +279,7 @@ export function ApiKeySection() {
 
             <div className="flex justify-end">
               <Button
-                size="sm"
+                
                 onClick={() => create.mutate()}
                 disabled={create.isPending || !validExpiry}
               >
@@ -320,7 +329,7 @@ export function ApiKeySection() {
                     <span className="flex-1" />
                     {key.status === "active" && (
                       <Button
-                        size="sm"
+                        
                         variant="secondary"
                         onClick={() => rotate.mutate(key)}
                         disabled={rotate.isPending}
@@ -330,7 +339,7 @@ export function ApiKeySection() {
                       </Button>
                     )}
                     <Button
-                      size="sm"
+                      
                       variant="secondary"
                       onClick={() => remove.mutate(key)}
                       disabled={remove.isPending}

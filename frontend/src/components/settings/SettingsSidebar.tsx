@@ -43,7 +43,7 @@ export function SettingsSidebar({
               onClick={() => toggle(group.id)}
               aria-expanded={!isCollapsed}
               className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
+                "flex min-h-8 w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs font-medium transition-colors hover:bg-kumo-tint",
                 isActiveGroup
                   ? "text-kumo-default"
                   : "text-kumo-subtle hover:text-kumo-default",
@@ -68,7 +68,7 @@ export function SettingsSidebar({
                         onClick={() => onNavigate(item.id)}
                         aria-current={active ? "true" : undefined}
                         className={cn(
-                          "w-full rounded-lg px-2 py-1.5 pl-4 text-left text-sm transition-colors",
+                          "min-h-9 w-full rounded-lg px-2 py-2 pl-4 text-left text-sm transition-colors",
                           active
                             ? "bg-[var(--app-accent-soft)] font-medium text-[var(--app-accent)]"
                             : "text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default",

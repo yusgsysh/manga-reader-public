@@ -56,6 +56,7 @@ export function HomePage() {
     <div>
       <PageHeader
         title="最新"
+        description="浏览 ExHentai 上刚刚发布和更新的画廊。"
         actions={
           <>
             <AdvancedSearchMenu value={filters} onApply={handleFiltersChange} />

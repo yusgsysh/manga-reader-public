@@ -11,7 +11,7 @@ import {
   Palette,
   Sun,
 } from "@phosphor-icons/react";
-import { Button, Dialog, Input, Switch, cn } from "@cloudflare/kumo";
+import { Button, Input, Select, cn } from "@cloudflare/kumo";
 import { HexColorPicker, HexColorInput } from "react-colorful";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchUpstreamDown, setUpstreamDown } from "../api/dev";
@@ -38,7 +38,13 @@ import { useTagTranslation } from "../hooks/tag/useTagTranslation";
 import { SETTINGS_STALE_TIME } from "../lib/cacheConfig";
 import { ACCENT_PRESETS, DEFAULT_ACCENT, isPresetAccent } from "../lib/accent";
 import { formatDateTime } from "../lib/time";
-import { PageHeader, Section, useToast } from "../components/ui";
+import {
+  ConfirmDialog,
+  PageHeader,
+  Section,
+  ToggleSwitch,
+  useToast,
+} from "../components/ui";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useAuth } from "../context/auth";
@@ -197,7 +203,10 @@ function CookieSection() {
   ];
 
   return (
-    <Section title="账号">
+    <Section
+      title="账号"
+      description="配置用于访问 ExHentai / E-Hentai 的账号 Cookie。"
+    >
       <div className="card-surface space-y-4 p-4 text-sm">
         {query.isLoading ? (
           <div className="flex items-center gap-2 text-kumo-subtle">
@@ -229,16 +238,22 @@ function CookieSection() {
             </p>
 
             <div>
-              <div className="mb-1.5 text-sm font-medium">浏览站点</div>
-              <select
+              <label htmlFor="cookie-site" className="field-label">
+                浏览站点
+              </label>
+              <Select
+                id="cookie-site"
                 aria-label="浏览站点"
                 value={site}
-                onChange={(event) => setSite(event.target.value as ExhentaiSite)}
-                className="h-9 w-full rounded-lg border border-kumo-hairline bg-kumo-base px-3 text-sm text-kumo-default"
-              >
-                <option value="exhentai">ExHentai (exhentai.org)</option>
-                <option value="e-hentai">E-Hentai (e-hentai.org)</option>
-              </select>
+                onValueChange={(next) =>
+                  setSite((next ?? "e-hentai") as ExhentaiSite)
+                }
+                items={[
+                  { value: "exhentai", label: "ExHentai (exhentai.org)" },
+                  { value: "e-hentai", label: "E-Hentai (e-hentai.org)" },
+                ]}
+                className="w-full"
+              />
               <p className="mt-1.5 text-xs text-kumo-subtle">
                 {site === "e-hentai"
                   ? "E-Hentai 可匿名浏览，Cookie 可留空；登录后可访问受限画廊。"
@@ -280,21 +295,21 @@ function CookieSection() {
                 </p>
               )}
               {credentialsPartial && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
+                <p className="text-xs text-kumo-warning">
                   ipb_member_id 与 ipb_pass_hash 需要同时填写。
                 </p>
               )}
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => save.mutate()} disabled={!canSave}>
+              <Button  onClick={() => save.mutate()} disabled={!canSave}>
                 {save.isPending && (
                   <CircleNotch className="mr-1 size-4 animate-spin" />
                 )}
                 保存
               </Button>
               <Button
-                size="sm"
+                
                 variant="secondary"
                 onClick={() => verify.mutate()}
                 disabled={!configured || verify.isPending}
@@ -305,7 +320,7 @@ function CookieSection() {
                 验证
               </Button>
               <Button
-                size="sm"
+                
                 variant="secondary"
                 onClick={() => clear.mutate()}
                 disabled={!configured || clear.isPending}
@@ -342,7 +357,7 @@ function AccentSwatch({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "size-9 rounded-full border border-kumo-hairline transition-transform hover:scale-105",
+        "size-10 rounded-full border border-kumo-hairline transition-transform hover:scale-105",
         active &&
           "ring-2 ring-[var(--app-accent)] ring-offset-2 ring-offset-[var(--color-kumo-base)]",
       )}
@@ -364,7 +379,7 @@ function AppearanceSection() {
   };
 
   return (
-    <Section title="外观">
+    <Section title="外观" description="选择明暗主题与主题色。">
       <div className="space-y-6">
         <div>
           <div className="mb-2 text-sm font-medium">主题模式</div>
@@ -427,7 +442,7 @@ function AppearanceSection() {
               aria-pressed={isCustom}
               onClick={handleSelectCustom}
               className={cn(
-                "flex size-9 items-center justify-center rounded-full border border-kumo-hairline text-white transition-transform hover:scale-105",
+                "flex size-10 items-center justify-center rounded-full border border-kumo-hairline text-white transition-transform hover:scale-105",
                 isCustom &&
                   "ring-2 ring-[var(--app-accent)] ring-offset-2 ring-offset-[var(--color-kumo-base)]",
               )}
@@ -448,7 +463,8 @@ function AppearanceSection() {
                 color={accent}
                 onChange={setAccent}
                 prefixed
-                className="w-full rounded-lg border border-kumo-hairline bg-kumo-base px-2 py-1 font-mono text-xs uppercase text-kumo-default"
+                aria-label="自定义主题色十六进制值"
+                className="h-9 w-full rounded-lg border border-kumo-hairline bg-kumo-base px-2 font-mono text-xs text-kumo-default uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
               />
             </div>
           )}
@@ -458,7 +474,8 @@ function AppearanceSection() {
   );
 }
 
-function TagDatabaseSection() {  const { info, updateStatus, update } = useTagTranslation();
+function TagDatabaseSection() {
+  const { info, updateStatus, update } = useTagTranslation();
   const toast = useToast();
   const updating = updateStatus === "loading";
 
@@ -480,7 +497,7 @@ function TagDatabaseSection() {  const { info, updateStatus, update } = useTagTr
     <Section
       title="标签翻译数据库"
       action={
-        <Button variant="secondary" size="sm" onClick={handleUpdate} disabled={updating}>
+        <Button variant="secondary"  onClick={handleUpdate} disabled={updating}>
           {updating ? (
             <CircleNotch className="mr-1 size-4 animate-spin" />
           ) : (
@@ -567,7 +584,7 @@ function DevToolsSection() {
     stateQuery.error.status === 404;
 
   return (
-    <Section title="调试工具">
+    <Section title="调试工具" description="仅在开发环境启用的模拟开关。">
       <div className="card-surface p-4 text-sm">
         {notEnabled ? (
           <p className="text-kumo-subtle">
@@ -586,12 +603,15 @@ function DevToolsSection() {
           <p className="text-kumo-subtle">无法读取调试接口状态。</p>
         ) : (
           <div className="space-y-3">
-            <Switch
-              label="模拟 ExHentai 不可用"
-              checked={stateQuery.data?.down ?? false}
-              disabled={mutation.isPending}
-              onCheckedChange={(checked) => mutation.mutate(checked)}
-            />
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium">模拟 ExHentai 不可用</span>
+              <ToggleSwitch
+                label="模拟 ExHentai 不可用"
+                checked={stateQuery.data?.down ?? false}
+                disabled={mutation.isPending}
+                onCheckedChange={(checked) => mutation.mutate(checked)}
+              />
+            </div>
             <p className="text-xs text-kumo-subtle">
               仅用于验证离线回退：开启后所有在线端点返回 502，缓存与本地数据端点不受影响。
             </p>
@@ -687,7 +707,7 @@ function SyncSection() {
   const status = statusQuery.data;
 
   return (
-    <Section title="数据同步">
+    <Section title="数据同步" description="在多个实例之间同步阅读进度与书架。">
       <div className="space-y-4">
         <div className="card-surface space-y-4 p-4 text-sm">
           {configQuery.isLoading ? (
@@ -699,15 +719,21 @@ function SyncSection() {
             <p className="text-kumo-subtle">无法读取同步配置。</p>
           ) : (
             <>
-              <Switch
-                label="启用数据同步"
-                checked={enabled}
-                disabled={saveMutation.isPending}
-                onCheckedChange={setEnabled}
-              />
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">启用数据同步</span>
+                <ToggleSwitch
+                  label="启用数据同步"
+                  checked={enabled}
+                  disabled={saveMutation.isPending}
+                  onCheckedChange={setEnabled}
+                />
+              </div>
               <div>
-                <div className="mb-2 text-sm font-medium">服务端地址</div>
+                <label htmlFor="sync-server-url" className="field-label">
+                  服务端地址
+                </label>
                 <Input
+                  id="sync-server-url"
                   type="url"
                   placeholder="https://your-server.example.com"
                   aria-label="同步服务端地址"
@@ -717,16 +743,17 @@ function SyncSection() {
                 />
               </div>
               <div>
-                <div className="mb-2 text-sm font-medium">
+                <label htmlFor="sync-key" className="field-label">
                   同步 Key
                   {tokenStored && (
                     <span className="ml-2 text-xs font-normal text-kumo-subtle">
                       已保存
                     </span>
                   )}
-                </div>
+                </label>
                 <div className="flex gap-2">
                   <Input
+                    id="sync-key"
                     type="password"
                     autoComplete="off"
                     placeholder={
@@ -740,7 +767,7 @@ function SyncSection() {
                   {tokenStored && (
                     <Button
                       variant="secondary"
-                      size="sm"
+                      
                       onClick={handleClearToken}
                       disabled={saveMutation.isPending}
                     >
@@ -794,7 +821,7 @@ function SyncSection() {
             {status?.last_error && (
               <div className="flex justify-between gap-4">
                 <dt className="text-kumo-subtle">最近错误</dt>
-                <dd className="text-right text-xs text-red-500">
+                <dd className="min-w-0 text-right text-xs break-words text-kumo-danger">
                   {status.last_error}
                 </dd>
               </div>
@@ -809,7 +836,7 @@ function SyncSection() {
             </div>
             <Button
               variant="secondary"
-              size="sm"
+              
               onClick={() => setResyncOpen(true)}
               disabled={!status?.configured || resyncMutation.isPending}
             >
@@ -825,28 +852,15 @@ function SyncSection() {
 
       </div>
 
-      <Dialog.Root open={resyncOpen} onOpenChange={setResyncOpen}>
-        <Dialog className="w-[min(92vw,26rem)] p-6">
-          <Dialog.Title className="text-base font-semibold">
-            开始全量同步？
-          </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-            将重新交换两端完整数据，按更新时间合并。
-          </Dialog.Description>
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary">取消</Button>} />
-            <Button
-              onClick={() => resyncMutation.mutate()}
-              disabled={resyncMutation.isPending}
-            >
-              {resyncMutation.isPending && (
-                <CircleNotch className="mr-1 size-4 animate-spin" />
-              )}
-              开始同步
-            </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+      <ConfirmDialog
+        open={resyncOpen}
+        onOpenChange={setResyncOpen}
+        title="开始全量同步？"
+        description="将重新交换两端完整数据，按更新时间合并。"
+        confirmLabel="开始同步"
+        loading={resyncMutation.isPending}
+        onConfirm={() => resyncMutation.mutate()}
+      />
     </Section>
   );
 }
@@ -992,12 +1006,12 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="设置" />
+      <PageHeader title="设置" description="管理外观、账号、标签规则与数据同步。" />
 
       {isDesktop ? (
         <div className="grid grid-cols-[15rem_minmax(0,1fr)] gap-10">
           <aside>
-            <div className="sticky top-20">
+            <div className="sticky top-[calc(var(--app-header-height)+1.5rem)]">
               <SettingsSidebar
                 groups={groups}
                 activeId={activeSection?.id ?? ""}
@@ -1019,9 +1033,9 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={closeMobileSection}
-            className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-kumo-subtle transition-colors hover:text-kumo-default"
+            className="mb-3 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-sm font-medium text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
           >
-            <CaretLeft className="size-4" weight="bold" />
+            <CaretLeft className="size-4" weight="bold" aria-hidden />
             返回设置
           </button>
           <div key={selectedSection.id} className="settings-section-slide">

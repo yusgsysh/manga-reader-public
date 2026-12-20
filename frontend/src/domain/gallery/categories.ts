@@ -73,12 +73,43 @@ export function toggleIncludedCategory(
   return ALL_CATEGORY_VALUES.filter((value) => next.includes(value));
 }
 
+// Picks the higher-contrast ink for a fill colour (WCAG sRGB luminance). The
+// source palette includes bright yellow/green gaps where white text is
+// unreadable, so the app keeps the source fill but adapts the text colour.
+function relativeLuminance(hex: string): number {
+  const value = hex.replace("#", "");
+  const full =
+    value.length === 3
+      ? value
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : value;
+  const n = Number.parseInt(full, 16);
+  if (!Number.isFinite(n)) return 0;
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel((n >> 16) & 255) +
+    0.7152 * channel((n >> 8) & 255) +
+    0.0722 * channel(n & 255)
+  );
+}
+
+export function readableInkOn(background: string): string {
+  // White wins only on genuinely dark fills; warm/bright category colours get
+  // near-black ink instead.
+  return relativeLuminance(background) > 0.179 ? "#000000" : "#ffffff";
+}
+
 // Mirrors the source category color. The app keeps its own pill shape and
 // typography; only the fill color is taken from the source `.ct*` classes.
 export function categoryPillStyle(category?: string): CSSProperties {
   const meta = categoryMeta(category);
   return {
     backgroundColor: meta.from,
-    color: "#ffffff",
+    color: readableInkOn(meta.from),
   };
 }

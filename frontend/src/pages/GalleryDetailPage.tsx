@@ -28,7 +28,7 @@ import { TagGroups } from "../components/tag/TagGroups";
 import { thumbnailUrl } from "../lib/image";
 import { DOWNLOAD_PAGES_STALE_TIME } from "../lib/cacheConfig";
 import { formatPosted } from "../lib/time";
-import { Chip, Section, useToast } from "../components/ui";
+import { Chip, Section, Skeleton, useToast } from "../components/ui";
 import { CategoryChip } from "../components/gallery/CategoryChip";
 import { GalleryTorrentsDialog } from "../components/gallery/GalleryTorrentsDialog";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -36,49 +36,43 @@ import { requestReaderFullscreenIfEnabled } from "../domain/reader/readerPrefs";
 
 function DetailSkeleton() {
   return (
-    <div className="space-y-8">
-      <div className="h-8 w-20 animate-pulse rounded bg-kumo-recessed" />
+    <div className="space-y-8" aria-busy="true" aria-label="正在加载 Gallery">
+      <Skeleton className="h-8 w-20" />
 
       <div className="space-y-6">
         <div className="flex flex-col gap-6 sm:flex-row">
           <div className="mx-auto w-full max-w-[220px] shrink-0 sm:mx-0 sm:w-[220px]">
-            {/* Mirrors the real cover's rounded-2xl + shadow-lg + hairline ring. */}
-            <div className="aspect-[3/4] animate-pulse overflow-hidden rounded-2xl bg-kumo-recessed shadow-lg ring-1 ring-kumo-hairline" />
+            {/* Mirrors the real cover's rounded-2xl + hairline ring. */}
+            <Skeleton className="aspect-[3/4] rounded-2xl ring-1 ring-kumo-hairline" />
           </div>
 
           <div className="min-w-0 flex-1 space-y-5">
             <div className="space-y-2">
-              <div className="h-8 w-3/4 animate-pulse rounded bg-kumo-recessed" />
-              <div className="h-5 w-1/2 animate-pulse rounded bg-kumo-recessed" />
+              <Skeleton className="h-8 w-3/4" />
+              <Skeleton className="h-5 w-1/2" />
             </div>
 
-            <div className="h-6 w-56 animate-pulse rounded bg-kumo-recessed" />
+            <Skeleton className="h-6 w-56" />
 
             <div className="flex gap-2">
-              <div className="h-9 w-28 animate-pulse rounded bg-kumo-recessed" />
-              <div className="h-9 w-20 animate-pulse rounded bg-kumo-recessed" />
-              <div className="h-9 w-20 animate-pulse rounded bg-kumo-recessed" />
+              <Skeleton className="h-9 w-28" />
+              <Skeleton className="h-9 w-20" />
+              <Skeleton className="h-9 w-20" />
             </div>
 
             <div className="grid grid-cols-1 gap-3 border-t border-kumo-hairline pt-4 sm:grid-cols-2">
               {Array.from({ length: 6 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-5 animate-pulse rounded bg-kumo-recessed"
-                />
+                <Skeleton key={index} className="h-5" />
               ))}
             </div>
           </div>
         </div>
 
         <div className="space-y-3">
-          <div className="h-5 w-12 animate-pulse rounded bg-kumo-recessed" />
+          <Skeleton className="h-5 w-12" />
           <div className="flex flex-wrap gap-2">
             {Array.from({ length: 8 }).map((_, index) => (
-              <div
-                key={index}
-                className="h-7 w-20 animate-pulse rounded-full bg-kumo-recessed"
-              />
+              <Skeleton key={index} className="h-7 w-20 rounded-full" />
             ))}
           </div>
         </div>
@@ -123,7 +117,11 @@ export function GalleryDetailPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <ErrorState message="无效的 Gallery 地址" onRetry={goBack} />
+      <ErrorState
+        message="无效的 Gallery 地址"
+        onRetry={goBack}
+        retryLabel="返回"
+      />
     );
   }
 
@@ -221,9 +219,7 @@ export function GalleryDetailPage() {
         <>
           {gallery.language}
           {gallery.translated && (
-            <span className="ml-1 text-xs text-kumo-success">
-              (已翻译)
-            </span>
+            <span className="ml-1 text-xs text-kumo-success">(已翻译)</span>
           )}
         </>
       ),
@@ -249,11 +245,10 @@ export function GalleryDetailPage() {
       {/* Back */}
       <Button
         variant="ghost"
-        size="sm"
         onClick={goBack}
         className="w-fit"
       >
-        <ArrowLeft className="mr-1 size-4" weight="bold" />
+        <ArrowLeft className="size-4" weight="bold" aria-hidden />
         返回
       </Button>
 
@@ -263,7 +258,7 @@ export function GalleryDetailPage() {
         <div className="flex flex-col gap-6 sm:flex-row">
           {/* Cover */}
           <div className="mx-auto w-full max-w-[220px] shrink-0 sm:mx-0 sm:w-[220px]">
-            <div className="aspect-[3/4] overflow-hidden rounded-2xl bg-kumo-recessed shadow-lg ring-1 ring-kumo-hairline">
+            <div className="aspect-[3/4] overflow-hidden rounded-2xl bg-kumo-recessed ring-1 ring-kumo-hairline shadow-[var(--app-shadow-sm)]">
               <img
                 src={thumbnailUrl(gallery.cover)}
                 alt={gallery.title}
@@ -286,12 +281,12 @@ export function GalleryDetailPage() {
           <div className="min-w-0 flex-1 space-y-5">
             {/* Title */}
             <div className="space-y-1.5">
-              <h1 className="text-xl font-semibold leading-snug tracking-tight sm:text-2xl lg:text-3xl">
+              <h1 className="text-balance break-words text-xl leading-snug font-semibold tracking-tight sm:text-2xl lg:text-3xl">
                 {gallery.title}
               </h1>
 
               {gallery.title_jpn && (
-                <p className="text-sm text-kumo-subtle sm:text-base">
+                <p className="break-words text-sm text-kumo-subtle sm:text-base">
                   {gallery.title_jpn}
                 </p>
               )}
@@ -301,7 +296,7 @@ export function GalleryDetailPage() {
             <div className="flex flex-wrap items-center gap-2.5 text-sm">
               {isFallback && (
                 <Chip tone="outline" className="gap-1 text-kumo-subtle">
-                  <CloudSlash className="size-3.5" weight="bold" />
+                  <CloudSlash className="size-3.5" weight="bold" aria-hidden />
                   离线数据
                 </Chip>
               )}
@@ -312,12 +307,11 @@ export function GalleryDetailPage() {
                 <Star
                   className="size-4 text-kumo-warning"
                   weight="fill"
+                  aria-hidden
                 />
-
                 <span className="tnum font-medium">
                   {gallery.rating.toFixed(2)}
                 </span>
-
                 {gallery.rating_count > 0 && (
                   <span className="text-xs text-kumo-subtle">
                     ({gallery.rating_count})
@@ -345,11 +339,7 @@ export function GalleryDetailPage() {
                   );
                 }}
               >
-                <BookOpen
-                  className="mr-1.5 size-4"
-                  weight="fill"
-                />
-
+                <BookOpen className="size-4" weight="fill" aria-hidden />
                 {progress?.completed
                   ? "重新阅读"
                   : hasProgress
@@ -365,10 +355,10 @@ export function GalleryDetailPage() {
                 aria-label={inShelf ? "从书架移除" : "加入书架"}
               >
                 <BookmarkSimple
-                  className="mr-1.5 size-4"
+                  className="size-4"
                   weight={inShelf ? "fill" : "regular"}
+                  aria-hidden
                 />
-
                 {inShelf ? "已收藏" : "收藏"}
               </Button>
 
@@ -377,17 +367,14 @@ export function GalleryDetailPage() {
                   variant="outline"
                   onClick={() => void handleDownload()}
                   disabled={downloadPending}
+                  aria-busy={downloadPending}
                   aria-label="添加下载任务"
                 >
                   {downloadPending ? (
-                    <CircleNotch className="mr-1.5 size-4 animate-spin" />
+                    <CircleNotch className="size-4 animate-spin" aria-hidden />
                   ) : (
-                    <DownloadSimple
-                      className="mr-1.5 size-4"
-                      weight="bold"
-                    />
+                    <DownloadSimple className="size-4" weight="bold" aria-hidden />
                   )}
-
                   下载
                 </Button>
               )}
@@ -397,7 +384,7 @@ export function GalleryDetailPage() {
                 onClick={() => setTorrentsOpen(true)}
                 aria-label="种子下载"
               >
-                <Magnet className="mr-1.5 size-4" weight="bold" />
+                <Magnet className="size-4" weight="bold" aria-hidden />
                 种子下载
                 {typeof gallery.torrent_count === "number" &&
                   ` (${gallery.torrent_count})`}
@@ -415,8 +402,7 @@ export function GalleryDetailPage() {
                     <dt className="w-16 shrink-0 text-kumo-subtle">
                       {entry.label}
                     </dt>
-
-                    <dd className="min-w-0 break-all font-medium">
+                    <dd className="min-w-0 font-medium break-all">
                       {entry.value}
                     </dd>
                   </div>
@@ -435,20 +421,11 @@ export function GalleryDetailPage() {
       </div>
 
       {/* Page thumbnails */}
-      <Section
-        title="页面"
-        description={`共 ${gallery.page_count} 页`}
-      >
+      <Section title="页面" description={`共 ${gallery.page_count} 页`}>
         {gallery.page_count > 0 ? (
-          <PageThumbnailGrid
-            id={id}
-            token={token ?? ""}
-            total={gallery.page_count}
-          />
+          <PageThumbnailGrid id={id} token={token ?? ""} total={gallery.page_count} />
         ) : (
-          <p className="text-sm text-kumo-subtle">
-            暂无页面数据
-          </p>
+          <p className="text-sm text-kumo-subtle">暂无页面数据</p>
         )}
       </Section>
 

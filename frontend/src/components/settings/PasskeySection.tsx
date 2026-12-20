@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Input, Loader } from "@cloudflare/kumo";
+import { Button, Input, Loader } from "@cloudflare/kumo";
 import {
   CircleNotch,
   Fingerprint,
@@ -18,7 +18,7 @@ import {
 import { isPasskeySupported } from "../../lib/webauthn";
 import { formatDateTime } from "../../lib/time";
 import { ErrorState } from "../common/ErrorState";
-import { Section, useToast } from "../ui";
+import { ConfirmDialog, Section, useToast } from "../ui";
 
 const PASSKEYS_KEY = ["passkeys"] as const;
 
@@ -124,11 +124,12 @@ export function PasskeySection() {
           <div className="card-surface space-y-3 p-4">
             <h3 className="text-xs font-medium text-kumo-subtle">添加通行密钥</h3>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-kumo-subtle">
+              <div>
+                <label htmlFor="passkey-name" className="field-label">
                   名称（可选）
-                </div>
+                </label>
                 <Input
+                  id="passkey-name"
                   aria-label="通行密钥名称"
                   placeholder="例如 MacBook 或 YubiKey"
                   maxLength={64}
@@ -138,7 +139,7 @@ export function PasskeySection() {
                 />
               </div>
               <Button
-                size="sm"
+                
                 onClick={() => create.mutate()}
                 disabled={create.isPending}
               >
@@ -184,7 +185,7 @@ export function PasskeySection() {
                         <>
                           <Input
                             aria-label="通行密钥名称"
-                            className="h-8 w-48"
+                            className="w-48"
                             maxLength={64}
                             value={editingName}
                             onChange={(event) =>
@@ -193,7 +194,7 @@ export function PasskeySection() {
                             disabled={rename.isPending}
                           />
                           <Button
-                            size="sm"
+                            
                             onClick={() =>
                               rename.mutate({
                                 id: passkey.id,
@@ -207,7 +208,7 @@ export function PasskeySection() {
                             保存
                           </Button>
                           <Button
-                            size="sm"
+                            
                             variant="secondary"
                             onClick={() => {
                               setEditingId(null);
@@ -230,7 +231,7 @@ export function PasskeySection() {
                           )}
                           <span className="flex-1" />
                           <Button
-                            size="sm"
+                            
                             variant="secondary"
                             onClick={() => {
                               setEditingId(passkey.id);
@@ -241,7 +242,7 @@ export function PasskeySection() {
                             重命名
                           </Button>
                           <Button
-                            size="sm"
+                            
                             variant="secondary"
                             onClick={() => setDeleting(passkey)}
                           >
@@ -268,35 +269,20 @@ export function PasskeySection() {
         </div>
       )}
 
-      <Dialog.Root
+      <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
         }}
-      >
-        <Dialog className="w-[min(92vw,26rem)] p-6">
-          <Dialog.Title className="text-base font-semibold">
-            删除通行密钥？
-          </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-            删除「{deleting?.name || "未命名"}」后将无法再用它登录。仍可使用密码或其他通行密钥登录。
-          </Dialog.Description>
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary">取消</Button>} />
-            <Button
-              onClick={() => {
-                if (deleting) remove.mutate(deleting.id);
-              }}
-              disabled={remove.isPending}
-            >
-              {remove.isPending && (
-                <CircleNotch className="mr-1 size-4 animate-spin" />
-              )}
-              删除
-            </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+        title="删除通行密钥？"
+        description={`删除「${deleting?.name || "未命名"}」后将无法再用它登录。仍可使用密码或其他通行密钥登录。`}
+        confirmLabel="删除"
+        destructive
+        loading={remove.isPending}
+        onConfirm={() => {
+          if (deleting) remove.mutate(deleting.id);
+        }}
+      />
     </Section>
   );
 }

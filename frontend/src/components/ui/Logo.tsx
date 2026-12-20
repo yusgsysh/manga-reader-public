@@ -1,10 +1,15 @@
 interface LogoProps {
   className?: string;
+  /** Render the product wordmark next to the book mark. */
+  withText?: boolean;
 }
 
-export function Logo({ className }: LogoProps) {
+export function Logo({ className, withText = false }: LogoProps) {
   return (
-    <span className={`inline-flex items-center gap-2 ${className ?? ""}`}>
+    <span
+      className={`inline-flex items-center gap-2 ${className ?? ""}`}
+      aria-hidden={withText ? undefined : true}
+    >
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -36,6 +41,11 @@ export function Logo({ className }: LogoProps) {
           strokeLinejoin="round"
         />
       </svg>
+      {withText && (
+        <span className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-kumo-default">
+          Manga Reader
+        </span>
+      )}
     </span>
   );
 }

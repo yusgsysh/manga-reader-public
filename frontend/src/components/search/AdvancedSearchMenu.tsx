@@ -95,7 +95,7 @@ export function AdvancedSearchMenu({
         render={
           <IconButton
             label={active ? `高级搜索（${activeCount}）` : "高级搜索"}
-            size="sm"
+            
             disabled={disabled}
             className={cnActive(active)}
           >
@@ -112,7 +112,7 @@ export function AdvancedSearchMenu({
         side="bottom"
         align="end"
         sideOffset={8}
-        className="max-h-[70vh] w-[min(94vw,30rem)] overflow-y-auto p-4"
+        className="max-h-[min(75vh,40rem)] w-[min(94vw,30rem)] overflow-y-auto p-4 shadow-[var(--app-shadow-lg)]"
       >
         <div className="space-y-6">
           <Section title="分类">

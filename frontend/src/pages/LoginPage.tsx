@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { Input } from "@cloudflare/kumo";
-import { CircleNotch, Eye, EyeSlash, Fingerprint } from "@phosphor-icons/react";
+import { CircleNotch, Fingerprint } from "@phosphor-icons/react";
 import { ApiRequestError } from "../api/client";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { LoadingScreen } from "../components/common/LoadingScreen";
-import { Logo } from "../components/ui";
+import { AuthShell } from "../components/auth/AuthShell";
+import { PasswordInput } from "../components/auth/PasswordInput";
 import { useAuth } from "../context/auth";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { isPasskeySupported } from "../lib/webauthn";
@@ -82,7 +83,6 @@ export function LoginPage() {
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const passkeysAvailable = isPasskeySupported();
@@ -148,184 +148,147 @@ export function LoginPage() {
   };
 
   return (
-    <div className="login-backdrop relative flex min-h-dvh flex-col text-kumo-default">
-      <main className="page-enter relative flex flex-1 items-center justify-center px-4 py-16">
-        <div className="w-full max-w-[24rem]">
-          <form
-            noValidate
-            onSubmit={handleSubmit}
-            className="auth-panel flex flex-col p-6 sm:p-8"
-          >
-            <div className="flex flex-col items-center text-center">
-              <Logo className="[&_svg]:size-9" />
-              <h1 className="mt-5 text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] sm:text-[2rem]">
-                {isMfaPending ? "两步验证" : "登录 Manga Reader"}
-              </h1>
-              {isMfaPending && (
-                <p className="mt-3 text-[0.875rem] leading-5 text-kumo-subtle">
-                  请输入身份验证器中的 6 位验证码，或使用一个恢复码。
-                </p>
-              )}
+    <AuthShell
+      title={isMfaPending ? "两步验证" : "登录"}
+      description={
+        isMfaPending
+          ? "请输入身份验证器中的 6 位验证码，或使用一个恢复码。"
+          : "使用你的账号继续访问阅读库。"
+      }
+    >
+      <form noValidate onSubmit={handleSubmit} className="mt-7 flex flex-col">
+        {isMfaPending ? (
+          <>
+            <div>
+              <label htmlFor="totp-code" className="field-label">
+                验证码或恢复码
+              </label>
+              <Input
+                id="totp-code"
+                name="totp-code"
+                type="text"
+                autoComplete="one-time-code"
+                autoFocus
+                spellCheck={false}
+                size="lg"
+                placeholder="6 位验证码或恢复码"
+                className="h-12 w-full rounded-xl px-4 text-center text-[1.05rem] tracking-[0.12em] focus:!ring-[var(--app-accent)] disabled:text-kumo-default"
+                value={totpCode}
+                onChange={(event) => setTotpCode(event.target.value)}
+                disabled={busy}
+              />
             </div>
 
-            {isMfaPending ? (
-              <>
-                <div className="mt-8 space-y-3">
-                  <div className="relative">
-                    <label htmlFor="totp-code" className="sr-only">
-                      验证码或恢复码
-                    </label>
-                    <Input
-                      id="totp-code"
-                      name="totp-code"
-                      type="text"
-                      autoComplete="one-time-code"
-                      autoFocus
-                      spellCheck={false}
-                      size="lg"
-                      placeholder="6 位验证码或恢复码"
-                      aria-label="验证码或恢复码"
-                      className="h-12 w-full rounded-xl px-4 text-center text-[1.05rem] tracking-[0.12em] focus:!ring-[var(--app-accent)] disabled:text-kumo-default"
-                      value={totpCode}
-                      onChange={(event) => setTotpCode(event.target.value)}
-                      disabled={busy}
-                    />
-                  </div>
+            {error && <ErrorBanner message={error} className="mt-3" />}
 
-                  {error && <ErrorBanner message={error} className="mt-1" />}
-                </div>
+            <button
+              type="submit"
+              className="auth-submit mt-4 flex h-12 w-full items-center justify-center rounded-xl text-[0.9375rem] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={busy}
+              aria-busy={isVerifyingTOTP}
+            >
+              {isVerifyingTOTP ? (
+                <>
+                  <CircleNotch className="mr-2 size-4 animate-spin" aria-hidden />
+                  正在验证…
+                </>
+              ) : (
+                "验证并登录"
+              )}
+            </button>
 
-                <button
-                  type="submit"
-                  className="auth-submit mt-4 flex h-12 w-full items-center justify-center rounded-xl text-[0.9375rem] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+            <button
+              type="button"
+              onClick={handleCancelMfa}
+              disabled={busy}
+              className="mt-3 rounded-lg py-1.5 text-sm font-medium text-kumo-subtle transition-colors hover:text-kumo-default disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              返回密码登录
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="username" className="field-label">
+                  用户名
+                </label>
+                <Input
+                  id="username"
+                  name="username"
+                  autoComplete="username"
+                  autoFocus
+                  spellCheck={false}
+                  size="lg"
+                  placeholder="输入用户名"
+                  className="h-12 w-full rounded-xl px-4 text-[0.9375rem] focus:!ring-[var(--app-accent)] disabled:text-kumo-default"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
                   disabled={busy}
-                  aria-busy={isVerifyingTOTP}
-                >
-                  {isVerifyingTOTP ? (
-                    <>
-                      <CircleNotch className="mr-2 size-4 animate-spin" />
-                      正在验证…
-                    </>
-                  ) : (
-                    "验证并登录"
-                  )}
-                </button>
+                />
+              </div>
 
+              <PasswordInput
+                id="password"
+                name="password"
+                label="密码"
+                value={password}
+                onChange={setPassword}
+                autoComplete="current-password"
+                placeholder="输入密码"
+                disabled={busy}
+              />
+
+              {error && <ErrorBanner message={error} />}
+            </div>
+
+            <button
+              type="submit"
+              className="auth-submit mt-5 flex h-12 w-full items-center justify-center rounded-xl text-[0.9375rem] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={busy}
+              aria-busy={isLoggingIn}
+            >
+              {isLoggingIn ? (
+                <>
+                  <CircleNotch className="mr-2 size-4 animate-spin" aria-hidden />
+                  正在登录…
+                </>
+              ) : (
+                "登录"
+              )}
+            </button>
+
+            {passkeysAvailable && (
+              <>
+                <div className="mt-5 flex items-center gap-3 text-xs text-kumo-subtle">
+                  <span className="h-px flex-1 bg-kumo-hairline" />
+                  或
+                  <span className="h-px flex-1 bg-kumo-hairline" />
+                </div>
                 <button
                   type="button"
-                  onClick={handleCancelMfa}
+                  onClick={() => void handlePasskeyLogin()}
                   disabled={busy}
-                  className="mt-3 text-sm font-medium text-kumo-subtle transition-colors hover:text-kumo-default disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-busy={isLoggingInWithPasskey}
+                  className="mt-3 flex h-12 w-full items-center justify-center rounded-xl border border-kumo-hairline bg-kumo-base text-[0.9375rem] font-medium text-kumo-default transition-colors hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
                 >
-                  返回密码登录
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="mt-8 space-y-3">
-                  <div className="relative">
-                    <label htmlFor="username" className="sr-only">
-                      用户名
-                    </label>
-                    <Input
-                      id="username"
-                      name="username"
-                      autoComplete="username"
-                      spellCheck={false}
-                      size="lg"
-                      placeholder="用户名"
-                      aria-label="用户名"
-                      className="h-12 w-full rounded-xl px-4 text-[0.9375rem] focus:!ring-[var(--app-accent)] disabled:text-kumo-default"
-                      value={username}
-                      onChange={(event) => setUsername(event.target.value)}
-                      disabled={busy}
-                    />
-                  </div>
-
-                  <div className="relative">
-                    <label htmlFor="password" className="sr-only">
-                      密码
-                    </label>
-                    <Input
-                      id="password"
-                      name="password"
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
-                      size="lg"
-                      placeholder="密码"
-                      aria-label="密码"
-                      className="h-12 w-full rounded-xl pr-12 pl-4 text-[0.9375rem] focus:!ring-[var(--app-accent)] disabled:text-kumo-default"
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      disabled={busy}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((visible) => !visible)}
-                      aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                      title={showPassword ? "隐藏密码" : "显示密码"}
-                      className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-kumo-subtle transition-colors hover:text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
-                    >
-                      {showPassword ? (
-                        <EyeSlash className="size-4" />
-                      ) : (
-                        <Eye className="size-4" />
-                      )}
-                    </button>
-                  </div>
-
-                  {error && <ErrorBanner message={error} className="mt-1" />}
-                </div>
-
-                <button
-                  type="submit"
-                  className="auth-submit mt-4 flex h-12 w-full items-center justify-center rounded-xl text-[0.9375rem] font-medium disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={busy}
-                  aria-busy={isLoggingIn}
-                >
-                  {isLoggingIn ? (
+                  {isLoggingInWithPasskey ? (
                     <>
-                      <CircleNotch className="mr-2 size-4 animate-spin" />
-                      正在登录…
+                      <CircleNotch className="mr-2 size-4 animate-spin" aria-hidden />
+                      等待通行密钥…
                     </>
                   ) : (
-                    "登录"
+                    <>
+                      <Fingerprint className="mr-2 size-4" weight="bold" aria-hidden />
+                      使用通行密钥登录
+                    </>
                   )}
                 </button>
-
-                {passkeysAvailable && (
-                  <>
-                    <div className="mt-5 flex items-center gap-3 text-xs text-kumo-subtle">
-                      <span className="h-px flex-1 bg-kumo-tint" />
-                      或
-                      <span className="h-px flex-1 bg-kumo-tint" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handlePasskeyLogin()}
-                      disabled={busy}
-                      aria-busy={isLoggingInWithPasskey}
-                      className="mt-3 flex h-12 w-full items-center justify-center rounded-xl border border-kumo-tint bg-kumo-base text-[0.9375rem] font-medium text-kumo-default transition-colors hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)]"
-                    >
-                      {isLoggingInWithPasskey ? (
-                        <>
-                          <CircleNotch className="mr-2 size-4 animate-spin" />
-                          等待通行密钥…
-                        </>
-                      ) : (
-                        <>
-                          <Fingerprint className="mr-2 size-4" weight="bold" />
-                          使用通行密钥登录
-                        </>
-                      )}
-                    </button>
-                  </>
-                )}
               </>
             )}
-          </form>
-        </div>
-      </main>
-    </div>
+          </>
+        )}
+      </form>
+    </AuthShell>
   );
 }

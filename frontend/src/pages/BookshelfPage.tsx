@@ -47,16 +47,21 @@ export function BookshelfPage() {
   }, [items, filter]);
 
   const controls = (
-    <div className="inline-flex items-center gap-0.5 rounded-lg bg-kumo-recessed p-0.5">
+    <div
+      role="group"
+      aria-label="筛选书架"
+      className="inline-flex items-center gap-0.5 rounded-lg border border-kumo-hairline bg-kumo-elevated p-0.5"
+    >
       {FILTERS.map((option) => (
         <button
           key={option.value}
           type="button"
           onClick={() => setFilter(option.value)}
+          aria-pressed={filter === option.value}
           className={cn(
-            "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+            "min-h-8 rounded-md px-3 text-xs font-medium transition-colors",
             filter === option.value
-              ? "bg-[var(--app-accent)] text-[var(--app-accent-contrast)] shadow-sm"
+              ? "bg-[var(--app-accent)] text-[var(--app-accent-contrast)] shadow-[var(--app-shadow-sm)]"
               : "text-kumo-subtle hover:text-kumo-default",
           )}
         >
@@ -70,6 +75,7 @@ export function BookshelfPage() {
     <div>
       <PageHeader
         title="书架"
+        description="你收藏的画廊与阅读进度。"
         actions={items.length > 0 ? controls : undefined}
       />
       {isLoading ? (

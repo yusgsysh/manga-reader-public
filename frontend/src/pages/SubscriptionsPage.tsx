@@ -53,6 +53,7 @@ export function SubscriptionsPage() {
     <div>
       <PageHeader
         title="订阅"
+        description="来自你关注的标签和上传者的更新。"
         actions={
           <>
             <AdvancedSearchMenu value={filters} onApply={handleFiltersChange} />

@@ -7,11 +7,7 @@ import { EmptyState } from "../components/common/EmptyState";
 import { InfiniteScrollTrigger } from "../components/common/InfiniteScrollTrigger";
 import { JumpSeekPanel } from "../components/common/JumpSeekPanel";
 import { Input, Button } from "@cloudflare/kumo";
-import {
-  MagnifyingGlass,
-  CaretDown,
-  CaretUp,
-} from "@phosphor-icons/react";
+import { MagnifyingGlass, CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "../components/ui";
 import { AdvancedFilterFields } from "../components/search/AdvancedFilterFields";
@@ -25,15 +21,8 @@ import {
   serializeAdvancedParams,
 } from "../domain/gallery/advancedSearch";
 import { FilterChip } from "../components/search/FilterChip";
-import {
-  ALL_CATEGORY_VALUES,
-  normalizeIncludedCategories,
-  toggleIncludedCategory,
-} from "../domain/gallery/categories";
-import type {
-  AdvancedSearchOptions,
-  ListingNavOptions,
-} from "../types/gallery";
+import { ALL_CATEGORY_VALUES, normalizeIncludedCategories, toggleIncludedCategory } from "../domain/gallery/categories";
+import type { AdvancedSearchOptions, ListingNavOptions } from "../types/gallery";
 import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -67,7 +56,8 @@ export function SearchPage() {
 
   const [inputValue, setInputValue] = useState(q);
   const [categories, setCategories] = useState(categoriesParam);
-  const [pendingAdvancedOptions, setPendingAdvancedOptions] = useState<AdvancedSearchOptions>(appliedAdvancedOptions);
+  const [pendingAdvancedOptions, setPendingAdvancedOptions] =
+    useState<AdvancedSearchOptions>(appliedAdvancedOptions);
   const [pendingTags, setPendingTags] = useState<string[]>([]);
   const [syncedSearchKey, setSyncedSearchKey] = useState(searchKey);
   if (syncedSearchKey !== searchKey) {
@@ -99,7 +89,10 @@ export function SearchPage() {
     ...appliedNav,
   });
 
-  const updateAdvancedFilter = (key: keyof AdvancedSearchOptions, value: string | boolean | number | undefined) => {
+  const updateAdvancedFilter = (
+    key: keyof AdvancedSearchOptions,
+    value: string | boolean | number | undefined,
+  ) => {
     setPendingAdvancedOptions((prev) => {
       const next = { ...prev };
       if (value === undefined || value === false || value === "") {
@@ -241,23 +234,31 @@ export function SearchPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="搜索" />
+      <PageHeader
+        title="搜索"
+        description="按关键词、标签、分类和高级条件筛选 Gallery。"
+      />
 
       {/* Sticky search bar. Sits right below the header, so a blur here would
           stack a second backdrop-filter layer on every scroll frame. */}
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-1 bg-kumo-base/95 px-1 py-3">
+      <div
+        role="search"
+        aria-label="站内搜索"
+        className="sticky top-[calc(var(--app-header-height)+env(safe-area-inset-top))] z-30 -mx-1 bg-kumo-base/95 px-1 py-3"
+      >
         <div className="flex gap-2">
           <Input
             placeholder="搜索 Gallery..."
             aria-label="搜索 Gallery"
+            enterKeyHint="search"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
             maxLength={200}
-            className="flex-1"
+            className="min-w-0 flex-1"
           />
-          <Button onClick={handleSearch} aria-label="搜索">
-            <MagnifyingGlass className="mr-1 size-4" weight="bold" />
+          <Button onClick={handleSearch} aria-label="搜索" className="shrink-0">
+            <MagnifyingGlass className="size-4" weight="bold" aria-hidden />
             搜索
           </Button>
         </div>
@@ -265,7 +266,7 @@ export function SearchPage() {
 
       {/* Filters */}
       <div className="card-surface p-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <CategoryFilter
             included={includedCategories}
             onToggle={toggleCategory}
@@ -275,12 +276,14 @@ export function SearchPage() {
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className="flex shrink-0 items-center gap-2 text-sm font-medium text-kumo-subtle transition-colors hover:text-kumo-default"
+            aria-expanded={showAdvanced}
+            aria-controls="advanced-search-panel"
+            className="flex min-h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-sm font-medium text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
           >
             {showAdvanced ? (
-              <CaretUp className="size-4" weight="bold" />
+              <CaretUp className="size-4" weight="bold" aria-hidden />
             ) : (
-              <CaretDown className="size-4" weight="bold" />
+              <CaretDown className="size-4" weight="bold" aria-hidden />
             )}
             高级搜索
             {activeFilterCount > 0 && (
@@ -294,7 +297,10 @@ export function SearchPage() {
 
       {/* Advanced panel */}
       {showAdvanced && (
-        <div className="card-surface space-y-6 p-4">
+        <div
+          id="advanced-search-panel"
+          className="card-surface space-y-6 p-4 sm:p-5"
+        >
           <TagFilterInput
             appliedTags={appliedTags}
             pendingTags={pendingTags}
@@ -314,7 +320,7 @@ export function SearchPage() {
             onChange={handleNavChange}
           />
 
-          <div className="flex justify-end">
+          <div className="flex justify-end border-t border-kumo-hairline pt-4">
             <Button
               variant="secondary"
               onClick={resetAdvancedFilters}
@@ -355,8 +361,13 @@ export function SearchPage() {
       )}
 
       {!isLoading && !error && galleries.length > 0 && (
-        <div>
-          <p className="mb-3 text-sm text-kumo-subtle">共找到 {total} 个结果</p>
+        <div className="space-y-4">
+          <p
+            className="text-sm text-kumo-subtle"
+            aria-live="polite"
+          >
+            共找到 <span className="tnum font-medium text-kumo-default">{total}</span> 个结果
+          </p>
           <GalleryGrid galleries={galleries} />
           <InfiniteScrollTrigger
             hasNextPage={!!hasNextPage}

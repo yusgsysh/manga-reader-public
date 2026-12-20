@@ -243,7 +243,7 @@ export function ReaderPageList({
             onClick={() =>
               setWindowStart(Math.max(0, windowStart - READER_PAGE_WINDOW))
             }
-            className="rounded-md px-2 py-1 text-kumo-default disabled:opacity-40"
+            className="min-h-8 rounded-lg px-2.5 text-kumo-default transition-colors hover:bg-kumo-tint disabled:pointer-events-none disabled:opacity-40"
           >
             上一组
           </button>
@@ -261,7 +261,7 @@ export function ReaderPageList({
                 ),
               )
             }
-            className="rounded-md px-2 py-1 text-kumo-default disabled:opacity-40"
+            className="min-h-8 rounded-lg px-2.5 text-kumo-default transition-colors hover:bg-kumo-tint disabled:pointer-events-none disabled:opacity-40"
           >
             下一组
           </button>

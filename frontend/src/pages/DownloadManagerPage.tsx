@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Badge, Button, Dialog, Loader, Meter } from "@cloudflare/kumo";
+import { Badge, Button, Meter } from "@cloudflare/kumo";
 import {
   DownloadSimple,
   CircleNotch,
@@ -25,7 +25,13 @@ import { formatRelativeTime } from "../lib/time";
 import { EmptyState } from "../components/common/EmptyState";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { ErrorState } from "../components/common/ErrorState";
-import { PageHeader, Section, useToast } from "../components/ui";
+import {
+  ConfirmDialog,
+  PageHeader,
+  Section,
+  Skeleton,
+  useToast,
+} from "../components/ui";
 import type { PrefillJob, PrefillStatus } from "../types/prefill";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useLastListRoute } from "../hooks/useLastListRoute";
@@ -67,12 +73,12 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
 
   return (
     <div className="card-surface space-y-3 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-sm font-semibold">
+            <h3 className="min-w-0 truncate text-sm font-semibold">
               {job.title || "未命名任务"}
-            </h2>
+            </h3>
             <Badge variant={statusBadgeVariant(job.status)}>
               {prefillStatusLabel(job.status)}
             </Badge>
@@ -82,22 +88,23 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-kumo-subtle">
+          <p className="mt-1 text-xs leading-5 text-kumo-subtle">
             共 {job.total} 页 · 创建于 {formatRelativeTime(job.created_at)}
-            {job.finished_at && <> · 结束于 {formatRelativeTime(job.finished_at)}</>}
+            {job.finished_at && (
+              <> · 结束于 {formatRelativeTime(job.finished_at)}</>
+            )}
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
           {active ? (
             <Button
               variant="outline"
-              size="sm"
               onClick={() => cancel.mutate(job.id)}
               disabled={cancel.isPending}
               aria-label="取消任务"
             >
-              <X className="mr-1 size-3.5" weight="bold" />
+              <X className="size-3.5" weight="bold" aria-hidden />
               取消
             </Button>
           ) : (
@@ -105,28 +112,29 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
               {job.status === "completed" && (
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => onZipStart(job.id)}
                   disabled={isZipping}
                   aria-label="下载为 ZIP"
                 >
                   {isZipping ? (
-                    <CircleNotch className="mr-1 size-3.5 animate-spin" />
+                    <CircleNotch className="size-3.5 animate-spin" aria-hidden />
                   ) : (
-                    <DownloadSimple className="mr-1 size-3.5" weight="bold" />
+                    <DownloadSimple
+                      className="size-3.5"
+                      weight="bold"
+                      aria-hidden
+                    />
                   )}
                   ZIP
                 </Button>
               )}
               <Button
-                variant="ghost"
-                size="sm"
-                className="text-kumo-danger"
+                variant="secondary-destructive"
                 onClick={() => setDeleteConfirmOpen(true)}
                 disabled={remove.isPending}
                 aria-label="删除记录"
               >
-                <Trash className="mr-1 size-3.5" weight="bold" />
+                <Trash className="size-3.5" weight="bold" aria-hidden />
                 删除
               </Button>
             </>
@@ -144,9 +152,16 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
       )}
 
       {job.failed_count > 0 && !active && (
-        <p className="flex items-center gap-1 text-xs text-kumo-danger">
-          <WarningCircle className="size-3.5" weight="fill" />
-          下载完成，但有 {job.failed_count} 页缺失（已在 ZIP 中标记为 _missing.txt）
+        <p className="flex items-start gap-1.5 text-xs leading-5 text-kumo-danger">
+          <WarningCircle
+            className="mt-0.5 size-3.5 shrink-0"
+            weight="fill"
+            aria-hidden
+          />
+          <span>
+            下载完成，但有 {job.failed_count} 页缺失（已在 ZIP 中标记为
+            _missing.txt）
+          </span>
         </p>
       )}
 
@@ -154,13 +169,13 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
         {job.gallery_id !== null && job.token && (
           <Link
             to={`/gallery/${job.gallery_id}/${job.token}`}
-            className="font-medium text-[var(--app-accent)] hover:underline"
+            className="rounded font-medium text-[var(--app-accent)] hover:underline"
           >
             打开画廊
           </Link>
         )}
         {job.errors.length > 0 && (
-          <span className="text-kumo-danger">
+          <span className="min-w-0 break-words text-kumo-danger">
             {job.errors
               .slice(0, 2)
               .map((e) => `第 ${e.index + 1} 页：${e.error}`)
@@ -170,27 +185,32 @@ function JobRow({ job, zippingIds, onZipStart }: JobRowProps) {
         )}
       </div>
 
-      <Dialog.Root open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <Dialog className="w-[min(92vw,26rem)] p-6">
-          <Dialog.Title className="text-base font-semibold">删除记录</Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-            确定要删除 "{job.title || "未命名任务"}" 的记录吗？此操作不可恢复。
-          </Dialog.Description>
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary">取消</Button>} />
-            <Button
-              variant="destructive"
-              onClick={confirmDelete}
-              disabled={remove.isPending}
-            >
-              {remove.isPending && (
-                <CircleNotch className="mr-1 size-4 animate-spin" />
-              )}
-              删除
-            </Button>
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        title="删除记录"
+        description={`确定要删除 "${job.title || "未命名任务"}" 的记录吗？此操作不可恢复。`}
+        confirmLabel="删除"
+        destructive
+        loading={remove.isPending}
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}
+
+function JobsSkeleton() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="正在加载下载任务">
+      {Array.from({ length: 3 }).map((_, index) => (
+        <div key={index} className="card-surface space-y-3 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <Skeleton className="h-5 w-48 max-w-[60%]" />
+            <Skeleton className="h-9 w-24" />
           </div>
-        </Dialog>
-      </Dialog.Root>
+          <Skeleton className="h-4 w-64 max-w-full" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -242,18 +262,22 @@ export function DownloadManagerPage() {
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-20">
-        <Loader size={28} />
+      <div className="space-y-6">
+        <PageHeader title="下载管理" description="查看和管理离线缓存任务。" />
+        <JobsSkeleton />
       </div>
     );
   }
 
   if (error && !data) {
     return (
-      <ErrorState
-        message={error.message || "加载下载任务失败"}
-        onRetry={() => refetch()}
-      />
+      <div>
+        <PageHeader title="下载管理" description="查看和管理离线缓存任务。" />
+        <ErrorState
+          message={error.message || "加载下载任务失败"}
+          onRetry={() => refetch()}
+        />
+      </div>
     );
   }
 
@@ -261,15 +285,14 @@ export function DownloadManagerPage() {
     <div className="space-y-6">
       <PageHeader
         title="下载管理"
+        description="查看和管理离线缓存任务。"
         actions={
           jobs.length > 0 ? (
             <Button
-              variant="ghost"
-              size="sm"
-              className="text-kumo-danger"
+              variant="secondary-destructive"
               onClick={() => setCleanupOpen(true)}
             >
-              <Trash className="mr-1 size-4" weight="bold" />
+              <Trash className="size-4" weight="bold" aria-hidden />
               清理记录
             </Button>
           ) : undefined
@@ -329,29 +352,15 @@ export function DownloadManagerPage() {
         </p>
       )}
 
-      <Dialog.Root open={cleanupOpen} onOpenChange={setCleanupOpen}>
-        <Dialog className="w-[min(92vw,26rem)] p-6">
-          <Dialog.Title className="text-base font-semibold">
-            清理全部下载记录
-          </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-            清空所有已结束（已完成 / 已取消 / 失败）的任务记录，进行中的任务不受影响。
-          </Dialog.Description>
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary">取消</Button>} />
-            <Button
-              variant="destructive"
-              onClick={handleCleanup}
-              disabled={cleanup.isPending}
-            >
-              {cleanup.isPending && (
-                <CircleNotch className="mr-1 size-4 animate-spin" />
-              )}
-              清理
-            </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+      <ConfirmDialog
+        open={cleanupOpen}
+        onOpenChange={setCleanupOpen}
+        title="清理全部下载记录"
+        description="清空所有已结束（已完成 / 已取消 / 失败）的任务记录，进行中的任务不受影响。"
+        confirmLabel="清理"
+        loading={cleanup.isPending}
+        onConfirm={handleCleanup}
+      />
     </div>
   );
 }

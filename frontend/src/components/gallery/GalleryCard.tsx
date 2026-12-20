@@ -81,7 +81,9 @@ function TagPopover({
 
   return createPortal(
     <div
-      className="fixed z-50 w-56 rounded-xl border border-kumo-hairline bg-kumo-elevated p-2 shadow-lg"
+      role="dialog"
+      aria-label="标签"
+      className="fixed z-50 w-56 rounded-xl border border-kumo-hairline bg-kumo-elevated p-2 shadow-[var(--app-shadow-lg)]"
       style={{ left: position.left, bottom: position.bottom }}
       onMouseEnter={() => onHoverChange(true)}
       onMouseLeave={() => onHoverChange(false)}
@@ -210,7 +212,7 @@ export const GalleryCard = memo(function GalleryCard({
     <div className="gallery-card group relative">
       <div className="relative">
         <Link to={galleryHref} aria-label={gallery.title} className="block">
-          <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-kumo-recessed ring-1 ring-kumo-hairline/70 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+          <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-kumo-recessed ring-1 ring-kumo-hairline/70 transition duration-200 group-hover:-translate-y-0.5 group-hover:shadow-[var(--app-shadow-md)]">
             {image ? (
               <img
                 src={image}
@@ -262,12 +264,13 @@ export const GalleryCard = memo(function GalleryCard({
           >
             <button
               type="button"
-              className="flex size-7 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/25 transition-colors hover:bg-black/60"
+              className="flex size-8 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/25 transition-colors hover:bg-black/70 focus-visible:outline-offset-2"
               onClick={toggleTags}
               aria-label="查看标签"
               aria-expanded={showTags}
+              aria-haspopup="dialog"
             >
-              <TagIcon className="size-3.5" weight="fill" />
+              <TagIcon className="size-3.5" weight="fill" aria-hidden />
             </button>
           </div>
         )}
@@ -278,6 +281,7 @@ export const GalleryCard = memo(function GalleryCard({
               <Star
                 className="size-3 text-amber-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                 weight="fill"
+                aria-hidden
               />
               {gallery.rating.toFixed(1)}
             </span>
@@ -321,7 +325,7 @@ export const GalleryCard = memo(function GalleryCard({
 
           {/* Always rendered at a fixed height so cards without a date keep
               the same baseline as their neighbours. */}
-          <p className="h-4 truncate text-right text-xs leading-4 text-kumo-inactive">
+          <p className="h-4 truncate text-right text-xs leading-4 text-kumo-subtle">
             {posted}
           </p>
         </div>

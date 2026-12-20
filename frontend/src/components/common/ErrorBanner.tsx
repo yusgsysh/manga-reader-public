@@ -35,16 +35,17 @@ export function ErrorBanner({
         weight="fill"
         aria-hidden
       />
-      <span className="min-w-0 flex-1">{message ?? "发生错误"}</span>
+      <span className="min-w-0 flex-1 break-words">
+        {message ?? "发生错误"}
+      </span>
       {onRetry && (
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           onClick={onRetry}
           className="-my-1 shrink-0"
         >
-          <ArrowsClockwise className="mr-1 size-3.5" weight="bold" />
+          <ArrowsClockwise className="size-3.5" weight="bold" aria-hidden />
           {retryLabel}
         </Button>
       )}
