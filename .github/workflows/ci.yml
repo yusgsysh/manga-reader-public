@@ -161,9 +161,9 @@ jobs:
       # install are independent, so run them concurrently instead of serially.
       # The production build is reused by the e2e gate below: with an empty
       # API base URL it serves the same same-origin /api behavior as .env.e2e.
+      # Keep the empty API base URL scoped to the build: unit tests run in the
+      # node environment and rely on the dev fallback instead of `window`.
       - name: Lint, unit tests, build and install Playwright
-        env:
-          VITE_API_BASE_URL: ""
         run: |
           set -uo pipefail
           log_dir="$RUNNER_TEMP/ci-logs"
@@ -180,7 +180,7 @@ jobs:
           }
           run_task lint bun run lint & p_lint=$!
           run_task test bun run test & p_test=$!
-          run_task build bun run build & p_build=$!
+          run_task build env VITE_API_BASE_URL="" bun run build & p_build=$!
           run_task playwright bunx playwright install --with-deps chromium & p_pw=$!
           fail=0
           wait "$p_lint" || fail=1
