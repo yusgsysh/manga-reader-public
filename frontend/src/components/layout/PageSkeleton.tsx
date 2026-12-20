@@ -19,7 +19,6 @@ import { GalleryGridSkeleton } from "../gallery/GallerySkeleton";
 
 // Routes whose first screen is a PageHeader row above a gallery grid.
 const LISTING_ROUTES = new Set([
-  "/",
   "/watched",
   "/popular",
   "/bookshelf",
@@ -33,6 +32,18 @@ export function PageSkeleton() {
   const { pathname } = useLocation();
 
   if (pathname === "/search") return <SearchSkeleton />;
+  if (pathname === "/") {
+    // Home has no visible page title; the primary nav already marks it, so
+    // only the filter / jump-seek action row sits above the grid.
+    return (
+      <div>
+        <div className="mb-5 flex flex-wrap items-center justify-end gap-2 sm:mb-6">
+          <HeaderActionsSkeleton />
+        </div>
+        <GalleryGridSkeleton />
+      </div>
+    );
+  }
   if (LISTING_ROUTES.has(pathname)) {
     return (
       <div>
