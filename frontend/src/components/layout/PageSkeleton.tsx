@@ -37,7 +37,7 @@ export function PageSkeleton() {
     // only the filter / jump-seek action row sits above the grid.
     return (
       <div>
-        <div className="mb-5 flex flex-wrap items-center justify-end gap-2 sm:mb-6">
+        <div className="-mt-3 mb-1 flex flex-wrap items-center justify-end gap-2 sm:-mt-4 sm:mb-2">
           <HeaderActionsSkeleton />
         </div>
         <GalleryGridSkeleton />
