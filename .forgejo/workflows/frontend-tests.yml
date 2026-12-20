@@ -32,9 +32,17 @@ jobs:
             oven/bun:1 \
             sh -ec '
               bun install --frozen-lockfile
-              bun run test
-              bun run build:e2e
-              bunx playwright install --with-deps chromium
+              # Unit tests, the e2e bundle and the browser deps install are
+              # independent; overlap them on the runner instead of running
+              # them back to back.
+              bun run test & test_pid=$!
+              bun run build:e2e & build_pid=$!
+              bunx playwright install --with-deps chromium & pw_pid=$!
+              rc=0
+              wait "$test_pid" || rc=1
+              wait "$build_pid" || rc=1
+              wait "$pw_pid" || rc=1
+              [ "$rc" -eq 0 ]
               bun e2e/reader-pages.mjs
               EXPECT_FIXED=1 bun e2e/repro-reader-loading.mjs
             '

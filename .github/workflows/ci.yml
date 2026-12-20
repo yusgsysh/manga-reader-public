@@ -86,10 +86,6 @@ jobs:
         if: matrix.suite == 'webp'
         run: go test -race ./internal/imageproc ./internal/webpcodec
 
-      - name: Benchmark guard
-        if: matrix.suite == 'webp'
-        run: bash scripts/bench_guard.sh
-
       - name: Install system libwebp (native codec benchmarks)
         if: matrix.suite == 'webp'
         run: |
@@ -106,19 +102,16 @@ jobs:
           WEBP_REQUIRE_NATIVE: "1"
         run: go test -count=1 ./internal/imageproc ./internal/webpcodec
 
-      - name: Cross-backend pixel parity (pure Go -> libwebp)
+      # Core hot paths run once here; WebP/crop limits are checked by
+      # bench_webp.sh against the matrix it already benchmarks (including the
+      # cross-backend pixel parity pass), so neither suite is duplicated.
+      - name: Benchmark guard (non-WebP hot paths)
         if: matrix.suite == 'webp'
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/webp-parity"
-          rm -rf "$dir"
-          mkdir -p "$dir"
-          WEBP_PARITY_DIR="$dir" go test -tags nodynamic ./internal/imageproc -run '^TestBackendParity$' -v -count=1
-          WEBP_PARITY_DIR="$dir" WEBP_REQUIRE_NATIVE=1 go test ./internal/imageproc -run '^TestBackendParity$' -v -count=1
+        run: bash scripts/bench_guard.sh --skip-webp
 
-      - name: Codec benchmarks (pure Go + system libwebp)
+      - name: WebP codec parity, benchmarks and limits (pure Go + system libwebp)
         if: matrix.suite == 'webp'
-        run: bash scripts/bench_webp.sh --require-libwebp
+        run: bash scripts/bench_webp.sh --require-libwebp --check-limits
 
   # ------------------------------------------------------------
   # Frontend: install / lint / unit tests / production build
@@ -156,15 +149,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Lint
-        run: bun run lint
-
-      - name: Unit tests
-        run: bun run test
-
-      - name: Build
-        run: bun run build
-
       - name: Cache Playwright browsers
         uses: actions/cache@v6
         with:
@@ -173,8 +157,37 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-playwright-
 
-      - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+      # Lint, unit tests, the production build and the browser download/deps
+      # install are independent, so run them concurrently instead of serially.
+      # The production build is reused by the e2e gate below: with an empty
+      # API base URL it serves the same same-origin /api behavior as .env.e2e.
+      - name: Lint, unit tests, build and install Playwright
+        env:
+          VITE_API_BASE_URL: ""
+        run: |
+          set -uo pipefail
+          log_dir="$RUNNER_TEMP/ci-logs"
+          rm -rf "$log_dir"
+          mkdir -p "$log_dir"
+          run_task() {
+            local name="$1"
+            shift
+            local rc=0
+            "$@" >"$log_dir/$name.log" 2>&1 || rc=$?
+            printf '=== %s (exit %s) ===\n' "$name" "$rc"
+            cat "$log_dir/$name.log"
+            return "$rc"
+          }
+          run_task lint bun run lint & p_lint=$!
+          run_task test bun run test & p_test=$!
+          run_task build bun run build & p_build=$!
+          run_task playwright bunx playwright install --with-deps chromium & p_pw=$!
+          fail=0
+          wait "$p_lint" || fail=1
+          wait "$p_test" || fail=1
+          wait "$p_build" || fail=1
+          wait "$p_pw" || fail=1
+          exit "$fail"
 
       # The reader depends on the local comimi patch: preloaded pages must keep
       # the loading mascot instead of flashing white. Without this gate an
@@ -182,49 +195,8 @@ jobs:
       # other check notices (unit tests do not render comimi).
       - name: Reader e2e (pages + loading regression)
         run: |
-          bun run build:e2e
           bun e2e/reader-pages.mjs
           EXPECT_FIXED=1 bun e2e/repro-reader-loading.mjs
-
-  # ------------------------------------------------------------
-  # Image build on pull requests.
-  #
-  # Runs in parallel with the test jobs on purpose: the image is only
-  # validation here (nothing is pushed), so waiting for the tests would just
-  # add their runtime to the critical path. Same cache scope as the publish
-  # job, which means PR builds warm main's layers and vice versa.
-  # ------------------------------------------------------------
-  docker-validate:
-    name: Build Docker Image (PR)
-    if: github.event_name == 'pull_request'
-
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build (no push)
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: false
-          cache-from: type=gha,scope=manga-reader
-          cache-to: type=gha,scope=manga-reader,mode=max
-          # Re-download the tag-translation database (rebuilt upstream daily)
-          # for every image build instead of reusing a cached stale copy.
-          build-args: |
-            TAG_DB_REV=${{ github.sha }}
-          provenance: false
-          sbom: false
 
   # ------------------------------------------------------------
   # Image publish on main / manual runs.
@@ -257,6 +229,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+
+      # Tag database cache key: refresh once per UTC day instead of on every
+      # commit so same-day image builds reuse the download + frontend build
+      # layers. The upstream database is itself rebuilt roughly daily.
+      - name: Tag database cache key
+        id: tag-db
+        run: echo "rev=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       - name: Image name (lowercase namespace)
         id: base
@@ -294,7 +273,7 @@ jobs:
           cache-from: type=gha,scope=manga-reader
           cache-to: type=gha,scope=manga-reader,mode=max
           build-args: |
-            TAG_DB_REV=${{ github.sha }}
+            TAG_DB_REV=${{ steps.tag-db.outputs.rev }}
           provenance: false
           sbom: false
 
@@ -305,6 +284,11 @@ jobs:
   # fallback and the forced-libwebp failure path. Booting the app
   # also runs its WebP round-trip self-test, which is what rejects
   # an ABI-incompatible libwebp.
+  #
+  # On pull requests the first build doubles as the image validation
+  # (nothing is pushed) and exports the shared cache scope; on main the
+  # publish job above owns cache export. This avoids building the same
+  # default image twice on every PR.
   # ------------------------------------------------------------
   webp-native-runtime:
     name: WebP Native Runtime
@@ -322,6 +306,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      - name: Tag database cache key
+        id: tag-db
+        run: echo "rev=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
       - name: Build runtime image with system libwebp
         uses: docker/build-push-action@v7
         with:
@@ -329,8 +317,9 @@ jobs:
           load: true
           tags: manga-reader:webp-native
           cache-from: type=gha,scope=manga-reader
+          cache-to: ${{ github.event_name == 'pull_request' && 'type=gha,scope=manga-reader,mode=max' || '' }}
           build-args: |
-            TAG_DB_REV=${{ github.sha }}
+            TAG_DB_REV=${{ steps.tag-db.outputs.rev }}
 
       - name: Assert the runtime image carries libwebp and the loader symlinks
         run: |
@@ -398,7 +387,7 @@ jobs:
           tags: manga-reader:webp-purego
           cache-from: type=gha,scope=manga-reader
           build-args: |
-            TAG_DB_REV=${{ github.sha }}
+            TAG_DB_REV=${{ steps.tag-db.outputs.rev }}
             INSTALL_LIBWEBP=0
 
       - name: Build forced pure-Go runtime variant
@@ -409,7 +398,7 @@ jobs:
           tags: manga-reader:webp-forced-purego
           cache-from: type=gha,scope=manga-reader
           build-args: |
-            TAG_DB_REV=${{ github.sha }}
+            TAG_DB_REV=${{ steps.tag-db.outputs.rev }}
             INSTALL_LIBWEBP=0
             GO_TAGS=-tags nodynamic
 
@@ -473,7 +462,6 @@ jobs:
     needs:
       - backend-test
       - frontend-test
-      - docker-validate
       - docker-publish
       - webp-native-runtime
 
@@ -488,7 +476,6 @@ jobs:
         env:
           BACKEND_RESULT: ${{ needs.backend-test.result }}
           FRONTEND_RESULT: ${{ needs.frontend-test.result }}
-          DOCKER_VALIDATE_RESULT: ${{ needs.docker-validate.result }}
           DOCKER_PUBLISH_RESULT: ${{ needs.docker-publish.result }}
           WEBP_NATIVE_RESULT: ${{ needs.webp-native-runtime.result }}
           IMAGE_TAGS: ${{ needs.docker-publish.outputs.tags }}
@@ -514,13 +501,15 @@ jobs:
           COMMIT_URL="${SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
           RUN_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
 
-          # Only one of the two image jobs runs per event; report whichever did.
-          if [[ -n "${DOCKER_PUBLISH_RESULT:-}" ]]; then
-            DOCKER_RESULT="${DOCKER_PUBLISH_RESULT}"
-            DOCKER_LABEL="Build and Push Docker Image"
-          else
-            DOCKER_RESULT="${DOCKER_VALIDATE_RESULT:-skipped}"
+          # On PRs the runtime job's first build is the image validation (and
+          # docker-publish is skipped); on main/manual runs publish is the
+          # image job. Report the one that actually ran.
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            DOCKER_RESULT="${WEBP_NATIVE_RESULT:-skipped}"
             DOCKER_LABEL="Build Docker Image (PR)"
+          else
+            DOCKER_RESULT="${DOCKER_PUBLISH_RESULT:-skipped}"
+            DOCKER_LABEL="Build and Push Docker Image"
           fi
 
           {

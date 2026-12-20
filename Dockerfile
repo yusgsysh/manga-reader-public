@@ -40,8 +40,9 @@ COPY frontend/ .
 
 # Tag-translation database. EhTagTranslation publishes a new build roughly
 # daily, so the image refreshes it at build time instead of shipping whatever
-# was committed. TAG_DB_REV only feeds the layer key: CI passes the commit sha
-# so every published image re-downloads, while a plain `docker build` keeps the
+# was committed. TAG_DB_REV only feeds the layer key: CI passes the UTC date so
+# the download (and the bundle build below it) refreshes once a day instead of
+# being invalidated on every commit, while a plain `docker build` keeps the
 # default and reuses the cached layer.
 #
 # The download is fail-soft on purpose: a third-party "latest release" URL is

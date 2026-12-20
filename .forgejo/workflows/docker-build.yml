@@ -151,6 +151,14 @@ jobs:
         with:
           install: true
 
+      # Refresh the tag-translation database once per UTC day (matching its
+      # upstream rebuild cadence) instead of once per commit, so same-day
+      # builds reuse the download and frontend build layers.
+      - name: Tag database cache key
+        id: tag-db
+        shell: bash
+        run: echo "rev=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
       # ----------------------------------------------------------
       # Login to Forgejo Container Registry
       # ----------------------------------------------------------
@@ -198,10 +206,10 @@ jobs:
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref={0}:buildcache,mode=max', env.IMAGE) || '' }}
 
           # The tag-translation database is rebuilt upstream daily. Keying that
-          # layer to the commit means every image built here re-downloads it
-          # instead of inheriting a stale one from the registry cache.
+          # layer to the UTC date refreshes it daily without invalidating the
+          # download + bundle layers on every commit.
           build-args: |
-            TAG_DB_REV=${{ github.sha }}
+            TAG_DB_REV=${{ steps.tag-db.outputs.rev }}
 
           provenance: false
           sbom: false
