@@ -32,7 +32,6 @@ export function PopularPage() {
     <div>
       <PageHeader
         title="热门"
-        description="近期热度最高的画廊。"
       />
       {isLoading ? (
         <GalleryGridSkeleton />

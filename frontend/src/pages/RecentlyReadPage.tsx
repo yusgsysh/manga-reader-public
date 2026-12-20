@@ -52,7 +52,6 @@ export function RecentlyReadPage() {
     <div>
       <PageHeader
         title="阅读历史"
-        description="最近读过的画廊，按阅读时间排序。"
         actions={items.length > 0 ? clearButton : undefined}
       />
       {isLoading ? (

@@ -1006,7 +1006,7 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="设置" description="管理外观、账号、标签规则与数据同步。" />
+      <PageHeader title="设置" />
 
       {isDesktop ? (
         <div className="grid grid-cols-[15rem_minmax(0,1fr)] gap-10">

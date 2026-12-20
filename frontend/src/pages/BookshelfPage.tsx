@@ -75,7 +75,6 @@ export function BookshelfPage() {
     <div>
       <PageHeader
         title="书架"
-        description="你收藏的画廊与阅读进度。"
         actions={items.length > 0 ? controls : undefined}
       />
       {isLoading ? (

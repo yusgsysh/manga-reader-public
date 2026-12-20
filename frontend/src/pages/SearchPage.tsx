@@ -236,7 +236,6 @@ export function SearchPage() {
     <div className="space-y-5">
       <PageHeader
         title="搜索"
-        description="按关键词、标签、分类和高级条件筛选 Gallery。"
       />
 
       {/* Sticky search bar. Sits right below the header, so a blur here would

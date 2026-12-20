@@ -263,7 +263,7 @@ export function DownloadManagerPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="下载管理" description="查看和管理离线缓存任务。" />
+        <PageHeader title="下载管理" />
         <JobsSkeleton />
       </div>
     );
@@ -272,7 +272,7 @@ export function DownloadManagerPage() {
   if (error && !data) {
     return (
       <div>
-        <PageHeader title="下载管理" description="查看和管理离线缓存任务。" />
+        <PageHeader title="下载管理" />
         <ErrorState
           message={error.message || "加载下载任务失败"}
           onRetry={() => refetch()}
@@ -285,7 +285,6 @@ export function DownloadManagerPage() {
     <div className="space-y-6">
       <PageHeader
         title="下载管理"
-        description="查看和管理离线缓存任务。"
         actions={
           jobs.length > 0 ? (
             <Button
