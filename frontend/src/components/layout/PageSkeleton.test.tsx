@@ -20,21 +20,24 @@ describe("PageSkeleton", () => {
     expect(container.querySelector(".gallery-grid")).toBeTruthy();
   });
 
-  it("does not invent header actions on a listing route without them", () => {
+  it("does not invent header actions or a title on a listing route without them", () => {
     const { container } = renderAt("/popular");
     expect(container.querySelectorAll(".size-8")).toHaveLength(0);
+    expect(container.querySelector(".h-8")).toBeNull();
     expect(container.querySelector(".gallery-grid")).toBeTruthy();
   });
 
   it("keeps the search field and filter card so search does not jump", () => {
     const { container } = renderAt("/search");
     expect(container.querySelector(".h-9.flex-1")).toBeTruthy();
+    expect(container.querySelector(".h-8")).toBeNull();
     expect(container.querySelector(".gallery-grid")).toBeTruthy();
   });
 
   it("falls back to blocks for routes that are neither listings nor search", () => {
     const { container } = renderAt("/settings");
     expect(container.querySelector(".gallery-grid")).toBeNull();
+    expect(container.querySelector(".h-8")).toBeNull();
     expect(container.querySelector(".h-24")).toBeTruthy();
   });
 });

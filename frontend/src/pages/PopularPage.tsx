@@ -5,7 +5,6 @@ import { GalleryGridSkeleton } from "../components/gallery/GallerySkeleton";
 import { InfiniteScrollTrigger } from "../components/common/InfiniteScrollTrigger";
 import { ErrorState } from "../components/common/ErrorState";
 import { EmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/ui";
 import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -30,9 +29,6 @@ export function PopularPage() {
 
   return (
     <div>
-      <PageHeader
-        title="热门"
-      />
       {isLoading ? (
         <GalleryGridSkeleton />
       ) : error ? (

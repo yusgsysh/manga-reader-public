@@ -6,7 +6,6 @@ import { GalleryGridSkeleton } from "../components/gallery/GallerySkeleton";
 import { InfiniteScrollTrigger } from "../components/common/InfiniteScrollTrigger";
 import { ErrorState } from "../components/common/ErrorState";
 import { EmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/ui";
 import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -73,10 +72,11 @@ export function BookshelfPage() {
 
   return (
     <div>
-      <PageHeader
-        title="书架"
-        actions={items.length > 0 ? controls : undefined}
-      />
+      {items.length > 0 && (
+        <div className="-mt-3 mb-1 flex flex-wrap items-center justify-end gap-2 sm:-mt-4 sm:mb-2">
+          {controls}
+        </div>
+      )}
       {isLoading ? (
         <GalleryGridSkeleton />
       ) : error ? (

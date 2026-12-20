@@ -10,7 +10,7 @@ import { GalleryGridSkeleton } from "../components/gallery/GallerySkeleton";
 import { InfiniteScrollTrigger } from "../components/common/InfiniteScrollTrigger";
 import { EmptyState } from "../components/common/EmptyState";
 import { ErrorState } from "../components/common/ErrorState";
-import { ConfirmDialog, PageHeader } from "../components/ui";
+import { ConfirmDialog } from "../components/ui";
 import { useLastListRoute } from "../hooks/useLastListRoute";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -50,10 +50,11 @@ export function RecentlyReadPage() {
 
   return (
     <div>
-      <PageHeader
-        title="阅读历史"
-        actions={items.length > 0 ? clearButton : undefined}
-      />
+      {items.length > 0 && (
+        <div className="-mt-3 mb-1 flex flex-wrap items-center justify-end gap-2 sm:-mt-4 sm:mb-2">
+          {clearButton}
+        </div>
+      )}
       {isLoading ? (
         <GalleryGridSkeleton count={8} />
       ) : error ? (

@@ -27,7 +27,6 @@ import { ErrorBanner } from "../components/common/ErrorBanner";
 import { ErrorState } from "../components/common/ErrorState";
 import {
   ConfirmDialog,
-  PageHeader,
   Section,
   Skeleton,
   useToast,
@@ -262,8 +261,7 @@ export function DownloadManagerPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="下载管理" />
+      <div>
         <JobsSkeleton />
       </div>
     );
@@ -272,7 +270,6 @@ export function DownloadManagerPage() {
   if (error && !data) {
     return (
       <div>
-        <PageHeader title="下载管理" />
         <ErrorState
           message={error.message || "加载下载任务失败"}
           onRetry={() => refetch()}
@@ -282,74 +279,73 @@ export function DownloadManagerPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="下载管理"
-        actions={
-          jobs.length > 0 ? (
-            <Button
-              variant="secondary-destructive"
-              onClick={() => setCleanupOpen(true)}
-            >
-              <Trash className="size-4" weight="bold" aria-hidden />
-              清理记录
-            </Button>
-          ) : undefined
-        }
-      />
-
-      {error && data && (
-        <ErrorBanner
-          message={`刷新失败，正在重试… (${error.message})`}
-          onRetry={() => refetch()}
-          retryLabel="立即重试"
-        />
-      )}
-
-      {jobs.length === 0 ? (
-        <EmptyState
-          message="暂无下载任务"
-          actionLabel="浏览首页"
-          actionTo="/"
-        />
-      ) : (
-        <div className="space-y-8">
-          {activeJobs.length > 0 && (
-            <Section title="进行中">
-              <div className="space-y-3">
-                {activeJobs.map((job) => (
-                  <JobRow
-                    key={job.id}
-                    job={job}
-                    zippingIds={zippingIds}
-                    onZipStart={onZipStart}
-                  />
-                ))}
-              </div>
-            </Section>
-          )}
-          {finishedJobs.length > 0 && (
-            <Section title="已完成">
-              <div className="space-y-3">
-                {finishedJobs.map((job) => (
-                  <JobRow
-                    key={job.id}
-                    job={job}
-                    zippingIds={zippingIds}
-                    onZipStart={onZipStart}
-                  />
-                ))}
-              </div>
-            </Section>
-          )}
+    <div>
+      {jobs.length > 0 && (
+        <div className="-mt-3 mb-1 flex flex-wrap items-center justify-end gap-2 sm:-mt-4 sm:mb-2">
+          <Button
+            variant="secondary-destructive"
+            onClick={() => setCleanupOpen(true)}
+          >
+            <Trash className="size-4" weight="bold" aria-hidden />
+            清理记录
+          </Button>
         </div>
       )}
 
-      {jobs.length >= 200 && (
-        <p className="text-center text-xs text-kumo-subtle">
-          仅显示最近 200 条记录
-        </p>
-      )}
+      <div className="space-y-6">
+        {error && data && (
+          <ErrorBanner
+            message={`刷新失败，正在重试… (${error.message})`}
+            onRetry={() => refetch()}
+            retryLabel="立即重试"
+          />
+        )}
+
+        {jobs.length === 0 ? (
+          <EmptyState
+            message="暂无下载任务"
+            actionLabel="浏览首页"
+            actionTo="/"
+          />
+        ) : (
+          <div className="space-y-8">
+            {activeJobs.length > 0 && (
+              <Section title="进行中">
+                <div className="space-y-3">
+                  {activeJobs.map((job) => (
+                    <JobRow
+                      key={job.id}
+                      job={job}
+                      zippingIds={zippingIds}
+                      onZipStart={onZipStart}
+                    />
+                  ))}
+                </div>
+              </Section>
+            )}
+            {finishedJobs.length > 0 && (
+              <Section title="已完成">
+                <div className="space-y-3">
+                  {finishedJobs.map((job) => (
+                    <JobRow
+                      key={job.id}
+                      job={job}
+                      zippingIds={zippingIds}
+                      onZipStart={onZipStart}
+                    />
+                  ))}
+                </div>
+              </Section>
+            )}
+          </div>
+        )}
+
+        {jobs.length >= 200 && (
+          <p className="text-center text-xs text-kumo-subtle">
+            仅显示最近 200 条记录
+          </p>
+        )}
+      </div>
 
       <ConfirmDialog
         open={cleanupOpen}

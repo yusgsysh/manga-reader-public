@@ -40,7 +40,6 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT, isPresetAccent } from "../lib/accent";
 import { formatDateTime } from "../lib/time";
 import {
   ConfirmDialog,
-  PageHeader,
   Section,
   ToggleSwitch,
   useToast,
@@ -1006,8 +1005,6 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="设置" />
-
       {isDesktop ? (
         <div className="grid grid-cols-[15rem_minmax(0,1fr)] gap-10">
           <aside>

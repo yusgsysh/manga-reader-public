@@ -8,7 +8,6 @@ import { JumpSeekMenu } from "../components/common/JumpSeekMenu";
 import { AdvancedSearchMenu } from "../components/search/AdvancedSearchMenu";
 import { ErrorState } from "../components/common/ErrorState";
 import { EmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/ui";
 import {
   parseListFilters,
   parseNavOptions,
@@ -51,19 +50,14 @@ export function SubscriptionsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="订阅"
-        actions={
-          <>
-            <AdvancedSearchMenu value={filters} onApply={handleFiltersChange} />
-            <JumpSeekMenu
-              nav={data?.pages[0]?.nav}
-              value={nav}
-              onChange={handleNavChange}
-            />
-          </>
-        }
-      />
+      <div className="-mt-3 mb-1 flex flex-wrap items-center justify-end gap-2 sm:-mt-4 sm:mb-2">
+        <AdvancedSearchMenu value={filters} onApply={handleFiltersChange} />
+        <JumpSeekMenu
+          nav={data?.pages[0]?.nav}
+          value={nav}
+          onChange={handleNavChange}
+        />
+      </div>
       {isLoading ? (
         <GalleryGridSkeleton />
       ) : error ? (

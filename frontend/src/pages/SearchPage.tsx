@@ -9,7 +9,6 @@ import { JumpSeekPanel } from "../components/common/JumpSeekPanel";
 import { Input, Button } from "@cloudflare/kumo";
 import { MagnifyingGlass, CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
-import { PageHeader } from "../components/ui";
 import { AdvancedFilterFields } from "../components/search/AdvancedFilterFields";
 import { TagFilterInput } from "../components/search/TagFilterInput";
 import { CategoryFilter } from "../components/search/CategoryFilter";
@@ -234,10 +233,6 @@ export function SearchPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="搜索"
-      />
-
       {/* Sticky search bar. Sits right below the header, so a blur here would
           stack a second backdrop-filter layer on every scroll frame. */}
       <div
