@@ -12,6 +12,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	ehentai "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryCacheCreate is the builder for creating a GalleryCache entity.
@@ -270,7 +271,7 @@ func (_c *GalleryCacheCreate) SetPages(v []string) *GalleryCacheCreate {
 }
 
 // SetThumbnails sets the "thumbnails" field.
-func (_c *GalleryCacheCreate) SetThumbnails(v []model.GalleryPageThumb) *GalleryCacheCreate {
+func (_c *GalleryCacheCreate) SetThumbnails(v []ehentai.GalleryPageThumb) *GalleryCacheCreate {
 	_c.mutation.SetThumbnails(v)
 	return _c
 }

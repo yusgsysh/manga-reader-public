@@ -28,6 +28,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	ehentai "github.com/yusgsysh/e-hentai-parser"
 )
 
 const (
@@ -1057,8 +1058,8 @@ type GalleryCacheMutation struct {
 	appendtags           []model.Tag
 	pages                *[]string
 	appendpages          []string
-	thumbnails           *[]model.GalleryPageThumb
-	appendthumbnails     []model.GalleryPageThumb
+	thumbnails           *[]ehentai.GalleryPageThumb
+	appendthumbnails     []ehentai.GalleryPageThumb
 	meta_fetched_at      *time.Time
 	details_fetched_at   *time.Time
 	pages_fetched_at     *time.Time
@@ -1660,13 +1661,13 @@ func (m *GalleryCacheMutation) ResetPages() {
 }
 
 // SetThumbnails sets the "thumbnails" field.
-func (m *GalleryCacheMutation) SetThumbnails(mpt []model.GalleryPageThumb) {
-	m.thumbnails = &mpt
+func (m *GalleryCacheMutation) SetThumbnails(ept []ehentai.GalleryPageThumb) {
+	m.thumbnails = &ept
 	m.appendthumbnails = nil
 }
 
 // Thumbnails returns the value of the "thumbnails" field in the mutation.
-func (m *GalleryCacheMutation) Thumbnails() (r []model.GalleryPageThumb, exists bool) {
+func (m *GalleryCacheMutation) Thumbnails() (r []ehentai.GalleryPageThumb, exists bool) {
 	v := m.thumbnails
 	if v == nil {
 		return
@@ -1674,13 +1675,13 @@ func (m *GalleryCacheMutation) Thumbnails() (r []model.GalleryPageThumb, exists 
 	return *v, true
 }
 
-// AppendThumbnails adds mpt to the "thumbnails" field.
-func (m *GalleryCacheMutation) AppendThumbnails(mpt []model.GalleryPageThumb) {
-	m.appendthumbnails = append(m.appendthumbnails, mpt...)
+// AppendThumbnails adds ept to the "thumbnails" field.
+func (m *GalleryCacheMutation) AppendThumbnails(ept []ehentai.GalleryPageThumb) {
+	m.appendthumbnails = append(m.appendthumbnails, ept...)
 }
 
 // AppendedThumbnails returns the list of values that were appended to the "thumbnails" field in this mutation.
-func (m *GalleryCacheMutation) AppendedThumbnails() ([]model.GalleryPageThumb, bool) {
+func (m *GalleryCacheMutation) AppendedThumbnails() ([]ehentai.GalleryPageThumb, bool) {
 	if len(m.appendthumbnails) == 0 {
 		return nil, false
 	}
@@ -2184,7 +2185,7 @@ func (m *GalleryCacheMutation) SetField(name string, value ent.Value) error {
 		m.SetPages(v)
 		return nil
 	case gallerycache.FieldThumbnails:
-		v, ok := value.([]model.GalleryPageThumb)
+		v, ok := value.([]ehentai.GalleryPageThumb)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

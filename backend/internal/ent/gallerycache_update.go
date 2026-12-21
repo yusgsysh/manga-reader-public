@@ -15,6 +15,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
+	ehentai "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryCacheUpdate is the builder for updating GalleryCache entities.
@@ -346,13 +347,13 @@ func (_u *GalleryCacheUpdate) ClearPages() *GalleryCacheUpdate {
 }
 
 // SetThumbnails sets the "thumbnails" field.
-func (_u *GalleryCacheUpdate) SetThumbnails(v []model.GalleryPageThumb) *GalleryCacheUpdate {
+func (_u *GalleryCacheUpdate) SetThumbnails(v []ehentai.GalleryPageThumb) *GalleryCacheUpdate {
 	_u.mutation.SetThumbnails(v)
 	return _u
 }
 
 // AppendThumbnails appends value to the "thumbnails" field.
-func (_u *GalleryCacheUpdate) AppendThumbnails(v []model.GalleryPageThumb) *GalleryCacheUpdate {
+func (_u *GalleryCacheUpdate) AppendThumbnails(v []ehentai.GalleryPageThumb) *GalleryCacheUpdate {
 	_u.mutation.AppendThumbnails(v)
 	return _u
 }
@@ -964,13 +965,13 @@ func (_u *GalleryCacheUpdateOne) ClearPages() *GalleryCacheUpdateOne {
 }
 
 // SetThumbnails sets the "thumbnails" field.
-func (_u *GalleryCacheUpdateOne) SetThumbnails(v []model.GalleryPageThumb) *GalleryCacheUpdateOne {
+func (_u *GalleryCacheUpdateOne) SetThumbnails(v []ehentai.GalleryPageThumb) *GalleryCacheUpdateOne {
 	_u.mutation.SetThumbnails(v)
 	return _u
 }
 
 // AppendThumbnails appends value to the "thumbnails" field.
-func (_u *GalleryCacheUpdateOne) AppendThumbnails(v []model.GalleryPageThumb) *GalleryCacheUpdateOne {
+func (_u *GalleryCacheUpdateOne) AppendThumbnails(v []ehentai.GalleryPageThumb) *GalleryCacheUpdateOne {
 	_u.mutation.AppendThumbnails(v)
 	return _u
 }

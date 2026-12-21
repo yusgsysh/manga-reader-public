@@ -12,6 +12,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	ehentai "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryCache is the model entity for the GalleryCache schema.
@@ -58,7 +59,7 @@ type GalleryCache struct {
 	// Pages holds the value of the "pages" field.
 	Pages []string `json:"pages,omitempty"`
 	// Thumbnails holds the value of the "thumbnails" field.
-	Thumbnails []model.GalleryPageThumb `json:"thumbnails,omitempty"`
+	Thumbnails []ehentai.GalleryPageThumb `json:"thumbnails,omitempty"`
 	// MetaFetchedAt holds the value of the "meta_fetched_at" field.
 	MetaFetchedAt *time.Time `json:"meta_fetched_at,omitempty"`
 	// DetailsFetchedAt holds the value of the "details_fetched_at" field.
