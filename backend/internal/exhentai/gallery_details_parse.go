@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	parser "github.com/yusgsysh/e-hentai-go-api"
+	parser "github.com/yusgsysh/e-hentai-parser"
 
 	"manga-reader/internal/metrics"
 	"manga-reader/internal/model"

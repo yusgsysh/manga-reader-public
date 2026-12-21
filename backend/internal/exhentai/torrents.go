@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	parser "github.com/yusgsysh/e-hentai-go-api"
+	parser "github.com/yusgsysh/e-hentai-parser"
 
 	"manga-reader/internal/metrics"
 	"manga-reader/internal/model"

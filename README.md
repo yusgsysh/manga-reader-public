@@ -49,7 +49,7 @@ CI fails if generated code is stale.
 - [Deployment](docs/deployment.md): HTTPS, credentials, passkeys/TOTP, metrics,
   sad-panda troubleshooting.
 - [HTTP API](backend/API.md): routes, payloads and validation rules.
-- [Parser library](https://github.com/yusgsysh/e-hentai-go-api): standalone Go
+- [Parser library](https://github.com/yusgsysh/e-hentai-parser): standalone Go
   package for E-Hentai and ExHentai HTML parsing.
 - [Frontend](frontend/README.md): commands, layer boundaries, comimi patches.
 - [Quadlet](deploy/quadlet/README.md): Podman deployment units.

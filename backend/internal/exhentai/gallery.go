@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	parser "github.com/yusgsysh/e-hentai-go-api"
+	parser "github.com/yusgsysh/e-hentai-parser"
 
 	"manga-reader/internal/model"
 )

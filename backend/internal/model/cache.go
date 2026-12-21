@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	ehentaiparser "github.com/yusgsysh/e-hentai-go-api"
+	ehentaiparser "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryPageThumb is parsed by the standalone exhentai module.

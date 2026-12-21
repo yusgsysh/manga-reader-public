@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	ehentaiparser "github.com/yusgsysh/e-hentai-go-api"
+	ehentaiparser "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryMetadata from the official ExHentai API.
