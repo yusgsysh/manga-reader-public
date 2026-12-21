@@ -6,107 +6,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
+
+	parser "github.com/yusgsysh/manga-reader-public/exhentai"
 
 	"manga-reader/internal/model"
 )
 
-var foundReg = regexp.MustCompile(`Found(?: about)? ([\d,]+)\+? results?`)
-var foundThousandsReg = regexp.MustCompile(`Found thousands of results`)
+// SearchOptions is parsed/encoded by the standalone exhentai module.
+type SearchOptions = parser.SearchOptions
 
-type SearchOptions struct {
-	Tags []string
-
-	MinPages  *int
-	MaxPages  *int
-	MinRating *int
-
-	HasTorrent      bool
-	IncludeExpunged bool
-
-	DisableLanguageFilter bool
-	DisableUploaderFilter bool
-	DisableTagFilter      bool
-}
-
+// BuildSearchQuery renders the upstream search query parameters.
 func BuildSearchQuery(keyword string, categories []string, opts *SearchOptions) url.Values {
-	q := url.Values{}
-
-	if len(categories) > 0 {
-		catVal := BuildCategoryFilter(categories)
-		if catVal != "" {
-			q.Set("f_cats", catVal)
-		}
-	}
-
-	if opts == nil {
-		if keyword != "" {
-			q.Set("f_search", keyword)
-		}
-		return q
-	}
-
-	advanced := false
-
-	searchTerms := make([]string, 0, len(opts.Tags)+1)
-	if keyword != "" {
-		searchTerms = append(searchTerms, keyword)
-	}
-	for _, tag := range opts.Tags {
-		tag = strings.TrimSpace(tag)
-		if tag != "" {
-			searchTerms = append(searchTerms, "tag:"+tag)
-		}
-	}
-	if len(searchTerms) > 0 {
-		q.Set("f_search", strings.Join(searchTerms, " "))
-	}
-	if len(opts.Tags) > 0 {
-		advanced = true
-	}
-
-	// ExHentai treats empty/zero page bounds as "unset" (search_presubmit
-	// disables them before submit), so only forward positive values.
-	if opts.MinPages != nil && *opts.MinPages > 0 {
-		q.Set("f_spf", strconv.Itoa(*opts.MinPages))
-		advanced = true
-	}
-	if opts.MaxPages != nil && *opts.MaxPages > 0 {
-		q.Set("f_spt", strconv.Itoa(*opts.MaxPages))
-		advanced = true
-	}
-	if opts.MinRating != nil {
-		q.Set("f_srdd", strconv.Itoa(*opts.MinRating))
-		advanced = true
-	}
-	if opts.HasTorrent {
-		q.Set("f_sto", "on")
-		advanced = true
-	}
-	if opts.IncludeExpunged {
-		q.Set("f_sh", "on")
-		advanced = true
-	}
-	if opts.DisableLanguageFilter {
-		q.Set("f_sfl", "on")
-		advanced = true
-	}
-	if opts.DisableUploaderFilter {
-		q.Set("f_sfu", "on")
-		advanced = true
-	}
-	if opts.DisableTagFilter {
-		q.Set("f_sft", "on")
-		advanced = true
-	}
-
-	if advanced {
-		q.Set("advsearch", "1")
-	}
-
-	return q
+	return parser.BuildSearchQuery(keyword, categories, opts)
 }
 
 func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword string, categories []string, page int, opts *SearchOptions, navOpts *ListingNavOptions) (total int, results []model.SearchResult, nav ListingNav, err error) {
@@ -129,7 +40,7 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 			if ferr != nil {
 				return 0, nil, ListingNav{}, ferr
 			}
-			total, ok := firstPage.searchTotal, firstPage.searchTotalOK
+			total, ok := firstPage.SearchTotal, firstPage.SearchTotalOK
 			if !ok || total == 0 {
 				return 0, []model.SearchResult{}, ListingNav{}, nil
 			}
@@ -138,15 +49,15 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 		return 0, nil, ListingNav{}, err
 	}
 
-	if p.noHits != "" {
+	if p.NoHits != "" {
 		// A "no results" page is a successful empty outcome, not an error.
 		return 0, []model.SearchResult{}, ListingNav{}, nil
 	}
 
-	total, ok := p.searchTotal, p.searchTotalOK
+	total, ok := p.SearchTotal, p.SearchTotalOK
 	if !ok && page > 0 {
 		if firstPage, ferr := scanFirstSearchPage(ctx, client, firstURL); ferr == nil {
-			total, ok = firstPage.searchTotal, firstPage.searchTotalOK
+			total, ok = firstPage.SearchTotal, firstPage.SearchTotalOK
 		}
 	}
 	if !ok {
@@ -156,19 +67,18 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 		return 0, []model.SearchResult{}, ListingNav{}, nil
 	}
 
-	results, ok = p.selected()
-	if !ok {
+	if !p.ResultsFound {
 		return 0, nil, ListingNav{}, fmt.Errorf("empty results table")
 	}
-	return total, results, p.nav, nil
+	return total, p.Results, p.Nav, nil
 }
 
 // scanFirstSearchPage re-reads the first results page (from the short-lived
 // body cache) for its result count when a later page omitted the banner.
-func scanFirstSearchPage(ctx context.Context, client *http.Client, firstURL string) (listPageScan, error) {
+func scanFirstSearchPage(ctx context.Context, client *http.Client, firstURL string) (parser.ListPage, error) {
 	data, err := httpGetPage(ctx, client, firstURL)
 	if err != nil {
-		return listPageScan{}, err
+		return parser.ListPage{}, err
 	}
-	return scanListPage(data, true), nil
+	return parser.ParseListPage(data, true), nil
 }

@@ -75,14 +75,3 @@ func BenchmarkScrapeGalleryDetailsWarm(b *testing.B) {
 		}
 	}
 }
-
-// BenchmarkParseGalleryDetail measures the tokenizer itself, without HTTP.
-func BenchmarkParseGalleryDetail(b *testing.B) {
-	data := []byte(detailsHTML(200))
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if _, _ = parseGalleryDetail("https://exhentai.org/g/10/tok/", data); false {
-			b.Fatal("unreachable")
-		}
-	}
-}

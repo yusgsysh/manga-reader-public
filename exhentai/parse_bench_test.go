@@ -53,7 +53,7 @@ func BenchmarkParseGalleryPages(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		total, urls, thumbs := parseGalleryDocument(data)
+		total, urls, thumbs := ParseGalleryDocument(data)
 		if len(urls) != 40 || len(thumbs) != 40 || total != 2000 {
 			b.Fatalf("parse mismatch: urls=%d thumbs=%d total=%d", len(urls), len(thumbs), total)
 		}
@@ -105,7 +105,7 @@ func BenchmarkParseListingNav(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		nav := parseListingNavBytes(data)
+		nav := ParseListingNavBytes(data)
 		if nav.Prev != "1" || nav.Next != "2" || nav.RangeMin != 74 || nav.RangeSpan != 2 {
 			b.Fatalf("unexpected nav: %+v", nav)
 		}
@@ -115,7 +115,7 @@ func BenchmarkParseListingNav(b *testing.B) {
 func BenchmarkParsePageImage(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		img, onclick, ok := parsePageImage(benchPageImageHTML)
+		img, onclick, ok := ParsePageImage(benchPageImageHTML)
 		if !ok || img == "" || onclick == "" {
 			b.Fatal("parse failed")
 		}
@@ -127,7 +127,7 @@ func BenchmarkParseMyTags(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		snapshot, err := parseMyTags(data)
+		snapshot, err := ParseMyTags(data)
 		if err != nil || len(snapshot.Tags) != 3 {
 			b.Fatalf("tags=%d err=%v", len(snapshot.Tags), err)
 		}
@@ -139,7 +139,7 @@ func BenchmarkParseGalleryTorrents(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		torrents := parseGalleryTorrents(data)
+		torrents := ParseGalleryTorrents(data)
 		if len(torrents) != 20 {
 			b.Fatalf("torrents=%d", len(torrents))
 		}
@@ -149,7 +149,7 @@ func BenchmarkParseGalleryTorrents(b *testing.B) {
 func BenchmarkParseGalleryTorrentInfo(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		result := parseGalleryTorrentInfo(benchTorrentInfoHTML)
+		result := ParseGalleryTorrentInfo(benchTorrentInfoHTML)
 		if result.Info.Seeds != 42 || !result.Info.Personalized {
 			b.Fatalf("info=%+v", result.Info)
 		}

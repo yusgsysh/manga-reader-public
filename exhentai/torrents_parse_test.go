@@ -13,7 +13,7 @@ func TestParseGalleryTorrentsFields(t *testing.T) {
 <tr><td><span>Uploader:</span> someone</td></tr>
 <tr><td><a href="https://exhentai.org/torrent/42/a.torrent">  Test Name.torrent  </a></td></tr>
 </table></div></form></div></body></html>`)
-	torrents := parseGalleryTorrents(data)
+	torrents := ParseGalleryTorrents(data)
 	if len(torrents) != 1 {
 		t.Fatalf("torrents = %d, want 1", len(torrents))
 	}
@@ -34,7 +34,7 @@ func TestParseGalleryTorrentsSkipsBlocksWithoutGTID(t *testing.T) {
 <div><table><tr><td>no id</td></tr></table></div>
 <div><input name="gtid" value="7" /><a href="/torrent/7/b.torrent">b</a></div>
 </form></div></body></html>`)
-	torrents := parseGalleryTorrents(data)
+	torrents := ParseGalleryTorrents(data)
 	if len(torrents) != 1 || torrents[0].GTID != "7" {
 		t.Fatalf("torrents = %+v, want only gtid 7", torrents)
 	}
@@ -50,7 +50,7 @@ func TestParseGalleryTorrentInfoFields(t *testing.T) {
 <a href="https://exhentai.org/torrent/1/personal.torrent">Personalized Torrent</a>
 <a href="https://exhentai.org/torrent/1/redistributable.torrent">Redistributable Torrent</a>
 </body></html>`)
-	got := parseGalleryTorrentInfo(data)
+	got := ParseGalleryTorrentInfo(data)
 	if got.Info.Posted != "2026-10-02 06:30" || got.Info.Seeds != 9 || got.Info.Uploader != "someone" {
 		t.Errorf("info = %+v", got.Info)
 	}

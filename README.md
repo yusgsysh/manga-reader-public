@@ -33,7 +33,7 @@ cd frontend && bun install && bun run dev
 ```
 
 The frontend talks to `VITE_API_BASE_URL` (default `http://localhost:8080`).
-Checks: `go test ./... && go vet ./...` in `backend/`, and
+Checks: `go test ./... && go vet ./...` in `backend/` and `exhentai/`, and
 `bun run lint && bun run test && bun run build` in `frontend/`.
 
 `go run .` serves the API only. To see the full app locally, build the SPA and

@@ -5,26 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/net/html"
+	parser "github.com/yusgsysh/manga-reader-public/exhentai"
 
-	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/model"
 )
-
-var coverUrlReg = regexp.MustCompile(`url\(([^)]+)\)`)
-var numReg = regexp.MustCompile(`Showing 1 - (\d+) of ([\d,]+) images?`)
-var torrentCountReg = regexp.MustCompile(`Torrent Download \((\d+)\)`)
-
-// pageThumbStyleReg parses the inline style ExHentai uses to place a page
-// thumbnail inside its sprite, e.g.
-// "width:200px;height:282px;background:transparent url(https://...webp) -0px 0 no-repeat".
-var pageThumbStyleReg = regexp.MustCompile(`width:(\d+)px;height:(\d+)px;background:[^;]*url\(([^)]+)\)\s*(-?\d+)px\s*(-?\d+)`)
 
 func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL string) (model.GalleryDetail, error) {
 	// The parsed document is already shared for a short window; sharing the
@@ -40,102 +27,6 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 	return value.(model.GalleryDetail), nil
 }
 
-// parseGalleryDocument extracts the .gpc image total, the page links under
-// #gdt and their sprite thumbnail geometry in one streaming pass.
-func parseGalleryDocument(data []byte) (total int, pageURLs []string, thumbnails []model.GalleryPageThumb) {
-	s := htmlscan.New(data)
-	var gpc strings.Builder
-	anchorActive := false
-	anchorDepth := 0
-	anchorStyle := ""
-	anchorHasThumb := false
-
-	finishAnchor := func() {
-		if !anchorActive {
-			return
-		}
-		var thumb model.GalleryPageThumb
-		if anchorHasThumb {
-			if m := pageThumbStyleReg.FindStringSubmatch(anchorStyle); len(m) == 6 {
-				w, _ := strconv.Atoi(m[1])
-				h, _ := strconv.Atoi(m[2])
-				posX, _ := strconv.Atoi(m[4])
-				posY, _ := strconv.Atoi(m[5])
-				thumb = model.GalleryPageThumb{
-					SpriteURL: m[3],
-					X:         -posX,
-					Y:         -posY,
-					Width:     w,
-					Height:    h,
-				}
-			}
-		}
-		thumbnails = append(thumbnails, thumb)
-		anchorActive = false
-	}
-
-	for s.Next() {
-		tok := s.Token()
-		switch tok.Type {
-		case html.StartTagToken, html.SelfClosingTagToken:
-			if tok.Tag == "a" && s.ParentIDIs("gdt") {
-				finishAnchor()
-				href, _ := tok.Attr("href")
-				if href == "" {
-					continue
-				}
-				pageURLs = append(pageURLs, href)
-				anchorActive = true
-				anchorDepth = s.Depth()
-				anchorStyle = ""
-				anchorHasThumb = false
-				continue
-			}
-			if anchorActive && tok.Tag == "div" && !anchorHasThumb {
-				if style, ok := tok.Attr("style"); ok {
-					anchorStyle = style
-					anchorHasThumb = true
-				}
-			}
-			if htmlscan.HasClass(tok.Class(), "gpc") {
-				gpc.Reset()
-			}
-		case html.EndTagToken:
-			if anchorActive && tok.Tag == "a" && s.Depth()+1 == anchorDepth {
-				finishAnchor()
-			}
-		case html.TextToken:
-			if s.InClass("gpc") {
-				gpc.WriteString(tok.Text)
-			}
-		}
-	}
-	finishAnchor()
-
-	if m := numReg.FindStringSubmatch(gpc.String()); len(m) >= 3 {
-		raw := strings.ReplaceAll(m[2], ",", "")
-		total, _ = strconv.Atoi(raw)
-	}
-	return total, pageURLs, thumbnails
-}
-
-// extractGalleryPages collects gallery page links and their sprite thumbnail
-// geometry from a gallery document.
-func extractGalleryPages(data []byte) (pageURLs []string, thumbnails []model.GalleryPageThumb) {
-	_, pageURLs, thumbnails = parseGalleryDocument(data)
-	return pageURLs, thumbnails
-}
-
-// galleryTotalImages parses the total image count from the ".gpc" counter.
-func galleryTotalImages(data []byte) int {
-	total, _, _ := parseGalleryDocument(data)
-	return total
-}
-
-// galleryPagesWalkBudget returns how long the pagination walk (?p=N) may take
-// for a gallery whose ".gpc" total is known. It grows with the page count
-// (30s base + 0.5s per page) and is clamped to [1m, 10m] so a large gallery
-// is not cut off early while a stuck walk still terminates.
 func galleryPagesWalkBudget(total int) time.Duration {
 	d := 30*time.Second + time.Duration(total)*500*time.Millisecond
 	if d < time.Minute {
@@ -176,7 +67,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 		return err
 	}
 
-	total, firstURLs, firstThumbs := parseGalleryDocument(data)
+	total, firstURLs, firstThumbs := parser.ParseGalleryDocument(data)
 	if total <= 0 {
 		return fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -229,7 +120,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 			if received >= total {
 				break
 			}
-			_, batchURLs, batchThumbs := parseGalleryDocument(pages[j])
+			_, batchURLs, batchThumbs := parser.ParseGalleryDocument(pages[j])
 			if len(batchURLs) == 0 {
 				return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p+j, received, total)
 			}
@@ -255,7 +146,7 @@ func ScrapeGalleryTotal(ctx context.Context, client *http.Client, galleryURL str
 	if err != nil {
 		return 0, err
 	}
-	total, _, _ := parseGalleryDocument(data)
+	total, _, _ := parser.ParseGalleryDocument(data)
 	if total <= 0 {
 		return 0, fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -263,26 +154,9 @@ func ScrapeGalleryTotal(ctx context.Context, client *http.Client, galleryURL str
 }
 
 // PageURLGalleryID extracts the gallery id from an ExHentai page URL of the form
-// https://exhentai.org/s/<hash>/<gallery-id>-<page>. It maps a failed cached page
-// URL back to its gallery so the cache can be refreshed.
+// https://exhentai.org/s/<hash>/<gallery-id>-<page>.
 func PageURLGalleryID(rawURL string) (int64, bool) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return 0, false
-	}
-	seg := u.Path
-	if i := strings.LastIndex(seg, "/"); i >= 0 {
-		seg = seg[i+1:]
-	}
-	dash := strings.LastIndex(seg, "-")
-	if dash <= 0 {
-		return 0, false
-	}
-	id, err := strconv.ParseInt(seg[:dash], 10, 64)
-	if err != nil || id <= 0 {
-		return 0, false
-	}
-	return id, true
+	return parser.PageURLGalleryID(rawURL)
 }
 
 // ScrapeGalleryPageThumb returns the sprite thumbnail geometry for a single
@@ -298,7 +172,7 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, err
 	}
 
-	total, firstURLs, firstThumbs := parseGalleryDocument(data)
+	total, firstURLs, firstThumbs := parser.ParseGalleryDocument(data)
 	if total > 0 && index >= total {
 		return model.GalleryPageThumb{}, false, nil
 	}
@@ -323,7 +197,7 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
-	_, _, batchThumbs := parseGalleryDocument(pageData)
+	_, _, batchThumbs := parser.ParseGalleryDocument(pageData)
 	if idx := index % perPage; idx < len(batchThumbs) && batchThumbs[idx].SpriteURL != "" {
 		return batchThumbs[idx], true, nil
 	}

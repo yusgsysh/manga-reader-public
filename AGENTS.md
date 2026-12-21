@@ -4,12 +4,13 @@
 
 ```bash
 cd backend  && go test ./... && go vet ./...
+cd exhentai && go test ./... && go vet ./...
 cd frontend && bun run lint && bun run test && bun run build
 ```
 
-Run the narrowest test that covers your change first. `go test ./...` and
-`bun run test` are the CI gates; `backend/scripts/bench_guard.sh` guards the
-benchmarked hot paths.
+Run the narrowest test that covers your change first. `go test ./...` (in both
+`backend/` and `exhentai/`) and `bun run test` are the CI gates;
+`backend/scripts/bench_guard.sh` guards the benchmarked hot paths.
 
 ## Non-negotiable context (not mechanically checkable)
 

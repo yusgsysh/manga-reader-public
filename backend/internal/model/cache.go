@@ -1,17 +1,13 @@
 package model
 
-import "time"
+import (
+	"time"
 
-// GalleryPageThumb describes where a page thumbnail lives inside the gallery's
-// sprite image. The site renders thumbnails with a CSS background-position, so
-// the visible cell is (X, Y) with size (Width, Height) in sprite pixels.
-type GalleryPageThumb struct {
-	SpriteURL string `json:"sprite_url"`
-	X         int    `json:"x"`
-	Y         int    `json:"y"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-}
+	exhentaiparser "github.com/yusgsysh/manga-reader-public/exhentai"
+)
+
+// GalleryPageThumb is parsed by the standalone exhentai module.
+type GalleryPageThumb = exhentaiparser.GalleryPageThumb
 
 // GalleryPageRef is a lightweight page reference (URL + index) without
 // thumbnail geometry. Used for page lists, prefill queues, reader, etc.

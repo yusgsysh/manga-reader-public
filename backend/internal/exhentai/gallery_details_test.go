@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -75,63 +74,5 @@ func TestScrapeGalleryDetailsCachesResult(t *testing.T) {
 	}
 	if second.Title != first.Title || len(second.Tags) != len(first.Tags) {
 		t.Fatalf("cached result differs: %+v vs %+v", second, first)
-	}
-}
-
-func TestParseGalleryDetailClassifiesAuthPages(t *testing.T) {
-	cases := []struct {
-		name string
-		html string
-		want galleryDetailClass
-	}{
-		{"sad panda", `<html><head></head><body></body></html>`, detailSadPanda},
-		{"ip banned", `<html><body>This IP address has been temporarily banned</body></html>`, detailIPBanned},
-		{"normal", `<html><body><div id="gn">ok</div></body></html>`, detailOK},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, got := parseGalleryDetail("https://exhentai.org/g/1/tok/", []byte(tc.html)); got != tc.want {
-				t.Fatalf("class = %d, want %d", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestParseGalleryDetailWithoutTbody covers upstream pages that omit the
-// implicit <tbody> element. Browsers insert it while parsing, so the old
-// goquery selectors matched, but the streaming tokenizer sees the raw source and
-// must not depend on it.
-func TestParseGalleryDetailWithoutTbody(t *testing.T) {
-	page := strings.ReplaceAll(detailsHTML(3), "<tbody>", "")
-	page = strings.ReplaceAll(page, "</tbody>", "")
-
-	detail, class := parseGalleryDetail("https://e-hentai.org/g/123456/abcdef1234/", []byte(page))
-	if class != detailOK {
-		t.Fatalf("class = %d, want detailOK", class)
-	}
-	if detail.Length != 24 {
-		t.Errorf("Length = %d, want 24", detail.Length)
-	}
-	if detail.Favorited != 99 {
-		t.Errorf("Favorited = %d, want 99", detail.Favorited)
-	}
-	if detail.Posted != "2024-01-02 03:04" || detail.Language != "Japanese" || detail.Translated != "TR" {
-		t.Errorf("metadata = posted %q language %q translated %q", detail.Posted, detail.Language, detail.Translated)
-	}
-	if len(detail.Tags) != 3 {
-		t.Fatalf("tags = %d, want 3", len(detail.Tags))
-	}
-	if detail.Tags[0].Namespace != "artist" || detail.Tags[0].Name != "tag-0" {
-		t.Errorf("tag[0] = %+v", detail.Tags[0])
-	}
-}
-
-func TestParseGalleryDetailMissingFieldsDoesNotPanic(t *testing.T) {
-	detail, class := parseGalleryDetail("https://exhentai.org/g/2/tok/", []byte(`<html><body><div id="gn">Only title</div></body></html>`))
-	if class != detailOK || detail.Title != "Only title" || len(detail.Tags) != 0 {
-		t.Fatalf("detail = %+v class=%d", detail, class)
-	}
-	if detail.Parent != 0 || detail.Length != 0 || detail.Favorited != 0 || detail.Rating != 0 {
-		t.Fatalf("zero fields = %+v", detail)
 	}
 }

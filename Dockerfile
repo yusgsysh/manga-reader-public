@@ -65,9 +65,11 @@ WORKDIR /src
 # Module layer: no cache mount here on purpose — the downloaded modules must
 # live in the layer so an exported image cache (gha / registry) restores them
 # on a cold builder as well.
+COPY exhentai/go.mod exhentai/go.sum /exhentai/
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
+COPY exhentai/ /exhentai/
 COPY backend/ .
 # Drop whatever the checkout carries (placeholder or a stale local build)
 # before installing the bundle from the frontend stage.

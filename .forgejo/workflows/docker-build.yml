@@ -95,7 +95,7 @@ jobs:
           # ------------------------------------------------------
           # Backend
           # ------------------------------------------------------
-          if echo "$CHANGED_FILES" | grep -qE '^backend/'; then
+          if echo "$CHANGED_FILES" | grep -qE '^(backend|exhentai)/'; then
             BACKEND=true
           else
             BACKEND=false

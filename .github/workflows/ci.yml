@@ -54,7 +54,9 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache: true
-          cache-dependency-path: backend/go.sum
+          cache-dependency-path: |
+            backend/go.sum
+            exhentai/go.sum
 
       - name: Check formatting
         if: matrix.suite == 'core'
@@ -80,6 +82,28 @@ jobs:
 
       - name: Test
         if: matrix.suite == 'core'
+        run: go test ./...
+
+      - name: Parser module formatting
+        if: matrix.suite == 'core'
+        working-directory: exhentai
+        run: |
+          set -euo pipefail
+          UNFORMATTED="$(gofmt -l . || true)"
+          if [[ -n "$UNFORMATTED" ]]; then
+            echo "Unformatted files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Parser module vet
+        if: matrix.suite == 'core'
+        working-directory: exhentai
+        run: go vet ./...
+
+      - name: Parser module tests
+        if: matrix.suite == 'core'
+        working-directory: exhentai
         run: go test ./...
 
       - name: Concurrency check (race)

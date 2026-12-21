@@ -80,55 +80,6 @@ func newRewriteClient(mockURL string) *http.Client {
 	return &http.Client{Transport: &rewriteTransport{mockURL: mockURL}}
 }
 
-func TestParseMyTags(t *testing.T) {
-	snapshot, err := parseMyTags([]byte(myTagsFixture))
-	if err != nil {
-		t.Fatalf("parseMyTags: %v", err)
-	}
-
-	if snapshot.APIUID != 12345 {
-		t.Errorf("APIUID = %d, want 12345", snapshot.APIUID)
-	}
-	if snapshot.APIKey != "deadbeefcafe12345678" {
-		t.Errorf("APIKey = %q, want deadbeefcafe12345678", snapshot.APIKey)
-	}
-	if snapshot.TagsetID != 1 {
-		t.Errorf("TagsetID = %d, want 1", snapshot.TagsetID)
-	}
-	if snapshot.TagsetColor != "" {
-		t.Errorf("TagsetColor = %q, want empty", snapshot.TagsetColor)
-	}
-
-	if len(snapshot.Tags) != 3 {
-		t.Fatalf("tags len = %d, want 3 (usertag_0 is the add row and must be skipped)", len(snapshot.Tags))
-	}
-
-	byID := map[int64]UserTag{}
-	for _, tag := range snapshot.Tags {
-		byID[tag.TagID] = tag
-	}
-
-	chinese := byID[3437]
-	if chinese.Tag != "language:chinese" || !chinese.Watch || chinese.Hide || chinese.Color != "" || chinese.Weight != 90 {
-		t.Errorf("language:chinese = %+v, want watched/90/default colour", chinese)
-	}
-	males := byID[304301]
-	if males.Tag != "male:males only" || males.Watch || !males.Hide || males.Weight != -10 {
-		t.Errorf("male:males only = %+v, want hidden/-10", males)
-	}
-	colored := byID[5354]
-	if colored.Tag != "male:gender change" || !colored.Watch || colored.Color != "#AABBCC" || colored.Weight != 6 {
-		t.Errorf("male:gender change = %+v, want watched/#AABBCC/6", colored)
-	}
-}
-
-func TestParseMyTags_MissingCredentials(t *testing.T) {
-	_, err := parseMyTags([]byte(`<html><body><p>login</p></body></html>`))
-	if err == nil {
-		t.Fatal("expected error for page without apiuid/apikey")
-	}
-}
-
 func TestFetchMyTags(t *testing.T) {
 	var gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

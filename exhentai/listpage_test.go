@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"manga-reader/internal/model"
 )
 
 func TestParseListingCompactFields(t *testing.T) {
-	results, err := parseGalleryListResults(benchListingCompactHTML(2))
+	results, err := ParseGalleryList(benchListingCompactHTML(2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +15,7 @@ func TestParseListingCompactFields(t *testing.T) {
 		t.Fatalf("results = %d, want 2", len(results))
 	}
 	got := results[0]
-	want := model.SearchResult{
+	want := SearchResult{
 		Domain:    "exhentai.org",
 		GalleryID: 3000,
 		Token:     "tok0000",
@@ -43,7 +41,7 @@ func TestParseListingCompactFields(t *testing.T) {
 }
 
 func TestParseListingThumbnailFields(t *testing.T) {
-	results, err := parseGalleryListResults(benchListingThumbHTML(1))
+	results, err := ParseGalleryList(benchListingThumbHTML(1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +64,7 @@ func TestParseListingThumbnailFields(t *testing.T) {
 }
 
 func TestParseListingExtendedFields(t *testing.T) {
-	results, err := parseGalleryListResults(benchListingExtendedHTML(1))
+	results, err := ParseGalleryList(benchListingExtendedHTML(1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +92,7 @@ func TestParseListingWithoutTbodyAndEntities(t *testing.T) {
 	page = strings.Replace(page, "</tbody>", "", 1)
 	page = strings.Replace(page, "Gallery 0", "Gallery &amp; 0", 1)
 	page = strings.Replace(page, `title="female:yuri"`, `title="female:yuri &amp; more"`, 1)
-	results, err := parseGalleryListResults([]byte(page))
+	results, err := ParseGalleryList([]byte(page))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +108,10 @@ func TestParseListingWithoutTbodyAndEntities(t *testing.T) {
 }
 
 func TestParseListingEmptyTable(t *testing.T) {
-	if _, err := parseGalleryListResults([]byte(`<html><body><table class="itg gltc"><tbody></tbody></table></body></html>`)); err == nil {
+	if _, err := ParseGalleryList([]byte(`<html><body><table class="itg gltc"><tbody></tbody></table></body></html>`)); err == nil {
 		t.Fatal("empty table should error like the old selector pass")
 	}
-	results, err := parseGalleryListResults([]byte(`<html><body><table class="itg gltc"><tbody><tr><th>header</th></tr></tbody></table></body></html>`))
+	results, err := ParseGalleryList([]byte(`<html><body><table class="itg gltc"><tbody><tr><th>header</th></tr></tbody></table></body></html>`))
 	if err != nil || len(results) != 0 {
 		t.Fatalf("header-only table = %v, %v; want empty, nil", results, err)
 	}
@@ -152,13 +150,13 @@ func TestParseSearchTotalFormats(t *testing.T) {
 	page := func(text string) []byte {
 		return []byte(`<html><body><div class="ido"><div></div><div><div class="searchtext"><p>` + text + `</p></div></div></div></body></html>`)
 	}
-	if total, ok := parseSearchTotal(page("Found 1,234 results")); !ok || total != 1234 {
+	if total, ok := ParseSearchTotal(page("Found 1,234 results")); !ok || total != 1234 {
 		t.Errorf("comma total = %d, %v", total, ok)
 	}
-	if total, ok := parseSearchTotal(page("Found thousands of results")); !ok || total != 9999 {
+	if total, ok := ParseSearchTotal(page("Found thousands of results")); !ok || total != 9999 {
 		t.Errorf("thousands total = %d, %v", total, ok)
 	}
-	if _, ok := parseSearchTotal(page("nothing here")); ok {
+	if _, ok := ParseSearchTotal(page("nothing here")); ok {
 		t.Error("missing banner should not parse")
 	}
 }

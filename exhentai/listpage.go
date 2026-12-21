@@ -9,8 +9,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"manga-reader/internal/exhentai/htmlscan"
-	"manga-reader/internal/model"
+	"github.com/yusgsysh/manga-reader-public/exhentai/htmlscan"
 )
 
 // listVariant identifies the three upstream listing table layouts, plus the
@@ -28,7 +27,7 @@ const (
 var listVariantOrder = [...]listVariant{variantCompact, variantThumbnail, variantExtended, variantPlain}
 
 type listPageScan struct {
-	results [variantPlain + 1][]model.SearchResult
+	results [variantPlain + 1][]SearchResult
 	rows    [variantPlain + 1]int
 	nav     ListingNav
 	nextURL string
@@ -42,12 +41,12 @@ type listPageScan struct {
 // matching the old selector order (#gltc, #gltm, #glte, then the search
 // fallback table). A table with rows but no valid entries still wins and
 // yields an empty, non-nil slice.
-func (p listPageScan) selected() ([]model.SearchResult, bool) {
+func (p listPageScan) selected() ([]SearchResult, bool) {
 	for _, v := range listVariantOrder {
 		if p.rows[v] == 0 {
 			continue
 		}
-		out := make([]model.SearchResult, 0, p.rows[v])
+		out := make([]SearchResult, 0, p.rows[v])
 		return append(out, p.results[v]...), true
 	}
 	return nil, false
@@ -247,7 +246,7 @@ func scanListPage(data []byte, search bool) listPageScan {
 		domain, gID, gToken := ParseGalleryURL(r.gURL)
 		gIDNum, _ := strconv.Atoi(gID)
 
-		p.results[r.variant] = append(p.results[r.variant], model.SearchResult{
+		p.results[r.variant] = append(p.results[r.variant], SearchResult{
 			Domain:    domain,
 			GalleryID: gIDNum,
 			Token:     gToken,
@@ -573,8 +572,8 @@ func scanListPage(data []byte, search bool) listPageScan {
 		p.nextURL = labelNext
 	}
 
-	p.nav = parseListingNavBytes(script.Bytes())
-	p.searchTotal, p.searchTotalOK = parseSearchTotalText(searchText.String())
+	p.nav = ParseListingNavBytes(script.Bytes())
+	p.searchTotal, p.searchTotalOK = ParseSearchTotalText(searchText.String())
 	p.noHits = noHitsText.String()
 	return p
 }
@@ -586,7 +585,24 @@ func tagText(title, text string) string {
 	return text
 }
 
-func parseGalleryListResults(data []byte) ([]model.SearchResult, error) {
+// ParseListPage tokenizes one listing or search page and returns the selected
+// result table (first layout with rows, in selector order), navigation
+// metadata, next-page cursor, search banner fields and no-hits message from a
+// single pass.
+func ParseListPage(data []byte, search bool) ListPage {
+	p := scanListPage(data, search)
+	page := ListPage{
+		Nav:           p.nav,
+		NextURL:       p.nextURL,
+		SearchTotal:   p.searchTotal,
+		SearchTotalOK: p.searchTotalOK,
+		NoHits:        p.noHits,
+	}
+	page.Results, page.ResultsFound = p.selected()
+	return page
+}
+
+func ParseGalleryList(data []byte) ([]SearchResult, error) {
 	p := scanListPage(data, false)
 	results, ok := p.selected()
 	if !ok {
@@ -595,7 +611,7 @@ func parseGalleryListResults(data []byte) ([]model.SearchResult, error) {
 	return results, nil
 }
 
-func parseSearchResults(data []byte) ([]model.SearchResult, error) {
+func ParseSearchResults(data []byte) ([]SearchResult, error) {
 	p := scanListPage(data, true)
 	results, ok := p.selected()
 	if !ok {
@@ -604,12 +620,12 @@ func parseSearchResults(data []byte) ([]model.SearchResult, error) {
 	return results, nil
 }
 
-func parseSearchTotal(data []byte) (int, bool) {
+func ParseSearchTotal(data []byte) (int, bool) {
 	p := scanListPage(data, true)
 	return p.searchTotal, p.searchTotalOK
 }
 
-func parseSearchTotalText(text string) (int, bool) {
+func ParseSearchTotalText(text string) (int, bool) {
 	matches := foundReg.FindStringSubmatch(text)
 	if len(matches) == 0 {
 		if foundThousandsReg.MatchString(text) {
@@ -625,19 +641,19 @@ func parseSearchTotalText(text string) (int, bool) {
 	return total, true
 }
 
-func parseListingNav(data []byte) ListingNav {
+func ParseListingNav(data []byte) ListingNav {
 	p := scanListPage(data, false)
 	return p.nav
 }
 
-func parseListingNavText(text string) ListingNav {
-	return parseListingNavBytes([]byte(text))
+func ParseListingNavText(text string) ListingNav {
+	return ParseListingNavBytes([]byte(text))
 }
 
 // parseListingNavBytes reads the site's seven navigation assignments directly
 // from the script buffer. This avoids copying the whole script to a string and
 // running seven regexp passes just to extract small scalar values.
-func parseListingNavBytes(data []byte) ListingNav {
+func ParseListingNavBytes(data []byte) ListingNav {
 	nav := ListingNav{
 		Prev:    cursorFromURL(string(listingNavString(data, "var prevurl=\""))),
 		Next:    cursorFromURL(string(listingNavString(data, "var nexturl=\""))),
@@ -679,7 +695,7 @@ func listingNavInt(data []byte, assignment string) int {
 	return n
 }
 
-func extractNextURL(data []byte) string {
+func ExtractNextURL(data []byte) string {
 	p := scanListPage(data, false)
 	return p.nextURL
 }

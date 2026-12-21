@@ -10,58 +10,15 @@ import (
 	"sync"
 	"time"
 
+	parser "github.com/yusgsysh/manga-reader-public/exhentai"
+
 	"manga-reader/internal/model"
 	"manga-reader/internal/ttl"
 )
 
-// ListingNavOptions carries the upstream "Jump/Seek" query parameters. Seek is a
-// date expression (YYYY, YY-MM or YYYY-MM-DD); Jump is a relative offset
-// (e.g. 3d, 1w, 6m, 1y).
-type ListingNavOptions struct {
-	Seek string
-	Jump string
-}
-
-// Apply merges the navigation parameters into an existing query.
-func (n *ListingNavOptions) Apply(q url.Values) {
-	if n == nil {
-		return
-	}
-	if n.Seek != "" {
-		q.Set("seek", n.Seek)
-	}
-	if n.Jump != "" {
-		q.Set("jump", n.Jump)
-	}
-}
-
-// ListingNav is the navigation metadata parsed from a listing page. It lets
-// clients build a Jump/Seek UI: Prev/Next are the neighbouring cursor ids and
-// the date/range fields describe the seekable span.
-type ListingNav struct {
-	Prev      string `json:"prev"`
-	Next      string `json:"next"`
-	MinDate   string `json:"min_date"`
-	MaxDate   string `json:"max_date"`
-	RangeMin  int    `json:"range_min"`
-	RangeMax  int    `json:"range_max"`
-	RangeSpan int    `json:"range_span"`
-}
-
-// cursorFromURL extracts the gid cursor from a prevurl/nexturl value.
-func cursorFromURL(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	if v := u.Query().Get("next"); v != "" {
-		return v
-	}
-	return u.Query().Get("prev")
-}
+// Listing and navigation shapes are parsed by the standalone exhentai module.
+type ListingNav = parser.ListingNav
+type ListingNavOptions = parser.ListingNavOptions
 
 // errNoNextPage reports that a cursor-paginated listing has no further pages.
 var errNoNextPage = errors.New("no next page")
@@ -122,29 +79,29 @@ func setListingCursor(firstURL string, page int, u string) {
 // later request for the next page can jump straight to it. Each fetched page
 // is tokenized once; the final page's scan is reused by the caller for results
 // and navigation.
-func fetchListingPage(ctx context.Context, client *http.Client, firstURL string, page int, search bool) (listPageScan, error) {
-	fetch := func(target string) (listPageScan, error) {
+func fetchListingPage(ctx context.Context, client *http.Client, firstURL string, page int, search bool) (parser.ListPage, error) {
+	fetch := func(target string) (parser.ListPage, error) {
 		data, err := httpGetPage(ctx, client, target)
 		if err != nil {
-			return listPageScan{}, err
+			return parser.ListPage{}, err
 		}
-		return scanListPage(data, search), nil
+		return parser.ParseListPage(data, search), nil
 	}
 	if page <= 0 {
 		p, err := fetch(firstURL)
 		if err != nil {
-			return listPageScan{}, err
+			return parser.ListPage{}, err
 		}
-		setListingCursor(firstURL, 1, p.nextURL)
+		setListingCursor(firstURL, 1, p.NextURL)
 		return p, nil
 	}
 
 	if next, ok := getListingCursor(firstURL, page); ok {
 		p, err := fetch(next)
 		if err != nil {
-			return listPageScan{}, err
+			return parser.ListPage{}, err
 		}
-		setListingCursor(firstURL, page+1, p.nextURL)
+		setListingCursor(firstURL, page+1, p.NextURL)
 		return p, nil
 	}
 
@@ -159,25 +116,25 @@ func fetchListingPage(ctx context.Context, client *http.Client, firstURL string,
 	deadline := time.Now().Add(walkBudget)
 	p, err := fetch(firstURL)
 	if err != nil {
-		return listPageScan{}, err
+		return parser.ListPage{}, err
 	}
-	setListingCursor(firstURL, 1, p.nextURL)
+	setListingCursor(firstURL, 1, p.NextURL)
 	for i := 1; i <= page; i++ {
 		if err := ctx.Err(); err != nil {
-			return listPageScan{}, err
+			return parser.ListPage{}, err
 		}
 		if time.Now().After(deadline) {
-			return listPageScan{}, fmt.Errorf("listing walk exceeded %s budget at page %d", walkBudget, i)
+			return parser.ListPage{}, fmt.Errorf("listing walk exceeded %s budget at page %d", walkBudget, i)
 		}
 		next, ok := getListingCursor(firstURL, i)
 		if !ok {
-			return listPageScan{}, errNoNextPage
+			return parser.ListPage{}, errNoNextPage
 		}
 		p, err = fetch(next)
 		if err != nil {
-			return listPageScan{}, err
+			return parser.ListPage{}, err
 		}
-		setListingCursor(firstURL, i+1, p.nextURL)
+		setListingCursor(firstURL, i+1, p.NextURL)
 	}
 	return p, nil
 }
@@ -208,9 +165,8 @@ func ScrapeGalleryList(ctx context.Context, client *http.Client, listURL string,
 		return nil, ListingNav{}, err
 	}
 
-	results, ok := p.selected()
-	if !ok {
-		return []model.SearchResult{}, p.nav, nil
+	if !p.ResultsFound {
+		return []model.SearchResult{}, p.Nav, nil
 	}
-	return results, p.nav, nil
+	return p.Results, p.Nav, nil
 }

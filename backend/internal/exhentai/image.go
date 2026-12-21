@@ -6,17 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strings"
 
-	"golang.org/x/net/html"
+	parser "github.com/yusgsysh/manga-reader-public/exhentai"
 
-	"manga-reader/internal/exhentai/htmlscan"
 	"manga-reader/internal/metrics"
 )
-
-var nlReg = regexp.MustCompile(`nl\('(.+?)'\)`)
 
 // MaxImageBytes limits the size of a single image response to prevent OOM.
 const MaxImageBytes = 30 << 20 // 30 MiB
@@ -45,7 +40,7 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 		return "", "", fmt.Errorf("upstream page exceeds %d bytes", maxDocBytes)
 	}
 
-	img, onclick, ok := parsePageImage(body)
+	img, onclick, ok := parser.ParsePageImage(body)
 	if !ok {
 		return "", "", fmt.Errorf("could not find image src")
 	}
@@ -54,54 +49,10 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 	return img, fallbackURL, nil
 }
 
-// parsePageImage extracts the full-size image src and the nl fallback onclick
-// from a page document. It reports false when the document has no #img src.
-func parsePageImage(data []byte) (imgURL, onclick string, ok bool) {
-	s := htmlscan.New(data)
-	imgSeen, loadfailSeen := false, false
-	for s.Next() {
-		tok := s.Token()
-		if tok.Type != html.StartTagToken && tok.Type != html.SelfClosingTagToken {
-			continue
-		}
-		switch tok.ID() {
-		case "img":
-			if !imgSeen {
-				imgSeen = true
-				imgURL, _ = tok.Attr("src")
-			}
-		case "loadfail":
-			if !loadfailSeen {
-				loadfailSeen = true
-				onclick, _ = tok.Attr("onclick")
-			}
-		}
-	}
-	if imgURL == "" {
-		return "", "", false
-	}
-	return imgURL, onclick, true
-}
-
+// BuildNlFallbackURL builds the retry URL for a page whose full-size image
+// failed to load by copying the nl() token from the fail anchor onclick.
 func BuildNlFallbackURL(pageURL, onclick string) string {
-	if onclick == "" {
-		return ""
-	}
-	matches := nlReg.FindStringSubmatch(onclick)
-	if len(matches) == 0 {
-		return ""
-	}
-	u, err := url.Parse(pageURL)
-	if err != nil {
-		return ""
-	}
-	nl := matches[1]
-	if u.RawQuery != "" {
-		u.RawQuery += "&nl=" + nl
-	} else {
-		u.RawQuery = "nl=" + nl
-	}
-	return u.String()
+	return parser.BuildNlFallbackURL(pageURL, onclick)
 }
 
 const MaxNlRetries = 2

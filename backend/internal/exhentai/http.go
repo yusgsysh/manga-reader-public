@@ -28,6 +28,8 @@ const (
 	SiteEHentai  = "e-hentai"
 )
 
+var ipBannedMarker = []byte("This IP address has been temporarily banned")
+
 // SiteBaseURL maps a user's preferred site to its upstream base URL. The two
 // sites share gallery IDs, tokens and the metadata API, so only the browsing
 // host changes; tag synchronisation stays on exhentai (the s.exhentai.org
