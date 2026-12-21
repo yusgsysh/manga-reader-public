@@ -46,7 +46,7 @@ func BenchmarkScrapeGalleryDetails(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		// Unique path so the short-lived document cache does not turn the
 		// benchmark into a parse-only benchmark after the first iteration.
-		detail, err := ScrapeGalleryDetails(context.Background(), srv.Client(), fmt.Sprintf("%s/g/%d/tok", srv.URL, i))
+		detail, err := ScrapeGalleryDetails(context.Background(), srv.Client(), fmt.Sprintf("%s/g/%d/tok", srv.URL, i+1))
 		if err != nil {
 			b.Fatal(err)
 		}

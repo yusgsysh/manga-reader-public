@@ -61,7 +61,7 @@ func BenchmarkStreamGalleryPages(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		count := 0
-		err := StreamGalleryPages(context.Background(), srv.Client(), fmt.Sprintf("%s/g/%d/tok/", srv.URL, i), func(t int, urls []string, _ []model.GalleryPageThumb) error {
+		err := StreamGalleryPages(context.Background(), srv.Client(), fmt.Sprintf("%s/g/%d/tok/", srv.URL, i+1), func(t int, urls []string, _ []model.GalleryPageThumb) error {
 			count += len(urls)
 			return nil
 		})
