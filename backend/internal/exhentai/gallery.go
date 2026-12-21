@@ -145,7 +145,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 		pages := make([]*parser.GalleryPages, window)
 		errs := make([]error, window)
 		var wg sync.WaitGroup
-		for j := 0; j < window; j++ {
+		for j := range window {
 			wg.Add(1)
 			go func(j int) {
 				defer wg.Done()
@@ -156,7 +156,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 		}
 		wg.Wait()
 
-		for j := 0; j < window; j++ {
+		for j := range window {
 			if errs[j] != nil {
 				return errs[j]
 			}

@@ -154,8 +154,8 @@ func valueWeight(v reflect.Value, seen map[valueVisit]bool) int {
 		return total
 	case reflect.Struct:
 		total := 0
-		for i := 0; i < v.NumField(); i++ {
-			total += valueWeight(v.Field(i), seen)
+		for _, field := range v.Fields() {
+			total += valueWeight(field, seen)
 		}
 		return total
 	default:

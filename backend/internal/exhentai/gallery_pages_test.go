@@ -26,7 +26,7 @@ func TestStreamGalleryPagesPreservesOrder(t *testing.T) {
 	links := func(start int) string {
 		var b strings.Builder
 		b.WriteString(`<div id="gdt">`)
-		for i := 0; i < perPage; i++ {
+		for i := range perPage {
 			fmt.Fprintf(&b, `<a href="/s/x/%d-%d">p</a>`, start+i, start+i)
 		}
 		b.WriteString(`</div>`)
@@ -83,7 +83,7 @@ func TestStreamGalleryPagesFetchesInParallel(t *testing.T) {
 	links := func(start int) string {
 		var b strings.Builder
 		b.WriteString(`<div id="gdt">`)
-		for i := 0; i < perPage; i++ {
+		for i := range perPage {
 			fmt.Fprintf(&b, `<a href="/s/x/%d-%d">p</a>`, start+i, start+i)
 		}
 		b.WriteString(`</div>`)

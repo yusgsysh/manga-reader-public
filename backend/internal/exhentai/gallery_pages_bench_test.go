@@ -24,7 +24,7 @@ func benchGalleryPagesHTML(total, perPage int, latency time.Duration) (*httptest
 	links.WriteString(` of `)
 	links.WriteString(strconv.Itoa(total))
 	links.WriteString(` images</div><div id="gdt">`)
-	for i := 0; i < perPage; i++ {
+	for i := range perPage {
 		fmt.Fprintf(&links, `<a href="/s/x/%d-%d">p</a>`, i, i)
 	}
 	links.WriteString(`</div></body></html>`)
@@ -41,7 +41,7 @@ func benchGalleryPagesHTML(total, perPage int, latency time.Duration) (*httptest
 		}
 		var page strings.Builder
 		page.WriteString(`<html><body><div id="gdt">`)
-		for i := 0; i < perPage; i++ {
+		for i := range perPage {
 			fmt.Fprintf(&page, `<a href="/s/x/%d-%d">p</a>`, i, i)
 		}
 		page.WriteString(`</div></body></html>`)

@@ -187,7 +187,7 @@ func (t *sdkRoundTripper) fetchDocument(ctx context.Context, req *http.Request) 
 		nextReq.Header = current.Header.Clone()
 		nextReq.Header.Del("Cookie")
 		nextReq.Header.Del("Referer")
-		if !(current.URL.Scheme == "https" && nextURL.Scheme == "http") {
+		if current.URL.Scheme != "https" || nextURL.Scheme != "http" {
 			nextReq.Header.Set("Referer", current.URL.String())
 		}
 		if t.jar != nil {
@@ -345,13 +345,11 @@ func sdkErr(op, target string, err error) error {
 	if err == nil {
 		return nil
 	}
-	var statusErr *parser.HTTPStatusError
-	if errors.As(err, &statusErr) {
+	if statusErr, ok := errors.AsType[*parser.HTTPStatusError](err); ok {
 		metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeHTTPError, statusErr.StatusCode)
 		return &httpStatusError{code: statusErr.StatusCode}
 	}
-	var authErr *parser.AuthError
-	if errors.As(err, &authErr) {
+	if authErr, ok := errors.AsType[*parser.AuthError](err); ok {
 		switch authErr.State {
 		case parser.AuthIPBanned:
 			metrics.ObserveClassification(metrics.Endpoint(target), metrics.OutcomeIPBanned, http.StatusOK)

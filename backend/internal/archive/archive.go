@@ -47,10 +47,7 @@ type Result struct {
 // only hard failures — context cancellation or a broken dst — return an error,
 // in which case the partially written stream must be discarded by the caller.
 func Build(ctx context.Context, dst io.Writer, pages []string, fetch Fetch, opts Options) (Result, error) {
-	conc := max(opts.Concurrency, 1)
-	if conc > len(pages) {
-		conc = len(pages)
-	}
+	conc := min(max(opts.Concurrency, 1), len(pages))
 	nameEntry := opts.NameEntry
 	if nameEntry == nil {
 		nameEntry = defaultNameEntry
