@@ -1,6 +1,6 @@
 package exhentai
 
-import parser "github.com/yusgsysh/manga-reader-public/exhentai"
+import parser "github.com/yusgsysh/e-hentai-go-api"
 
 // The pure HTML/URL parsing helpers live in the standalone exhentai module.
 // Thin wrappers keep this package's existing internal API stable.

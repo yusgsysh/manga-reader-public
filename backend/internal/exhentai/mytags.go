@@ -13,7 +13,7 @@ import (
 
 	json "encoding/json/v2"
 
-	parser "github.com/yusgsysh/manga-reader-public/exhentai"
+	parser "github.com/yusgsysh/e-hentai-go-api"
 
 	"manga-reader/internal/metrics"
 )

@@ -33,7 +33,7 @@ cd frontend && bun install && bun run dev
 ```
 
 The frontend talks to `VITE_API_BASE_URL` (default `http://localhost:8080`).
-Checks: `go test ./... && go vet ./...` in `backend/` and `exhentai/`, and
+Checks: `go test ./... && go vet ./...` in `backend/`, and
 `bun run lint && bun run test && bun run build` in `frontend/`.
 
 `go run .` serves the API only. To see the full app locally, build the SPA and
@@ -49,6 +49,8 @@ CI fails if generated code is stale.
 - [Deployment](docs/deployment.md): HTTPS, credentials, passkeys/TOTP, metrics,
   sad-panda troubleshooting.
 - [HTTP API](backend/API.md): routes, payloads and validation rules.
+- [Parser library](https://github.com/yusgsysh/e-hentai-go-api): standalone Go
+  package for E-Hentai and ExHentai HTML parsing.
 - [Frontend](frontend/README.md): commands, layer boundaries, comimi patches.
 - [Quadlet](deploy/quadlet/README.md): Podman deployment units.
 - [Observability](deploy/observability/): Prometheus + Grafana stack.

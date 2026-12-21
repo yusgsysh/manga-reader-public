@@ -3,11 +3,11 @@ package model
 import (
 	"time"
 
-	exhentaiparser "github.com/yusgsysh/manga-reader-public/exhentai"
+	ehentaiparser "github.com/yusgsysh/e-hentai-go-api"
 )
 
 // GalleryPageThumb is parsed by the standalone exhentai module.
-type GalleryPageThumb = exhentaiparser.GalleryPageThumb
+type GalleryPageThumb = ehentaiparser.GalleryPageThumb
 
 // GalleryPageRef is a lightweight page reference (URL + index) without
 // thumbnail geometry. Used for page lists, prefill queues, reader, etc.

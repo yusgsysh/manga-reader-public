@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	exhentaiparser "github.com/yusgsysh/manga-reader-public/exhentai"
+	ehentaiparser "github.com/yusgsysh/e-hentai-go-api"
 )
 
 // GalleryMetadata from the official ExHentai API.
@@ -151,11 +151,11 @@ func ConvertMetadataToGallery(meta *GalleryMetadata) *Gallery {
 // Parser-produced shapes live in the standalone exhentai module; aliases keep
 // the application model package as the single import for handlers.
 type (
-	SearchResult       = exhentaiparser.SearchResult
-	GalleryDetail      = exhentaiparser.GalleryDetail
-	TagItem            = exhentaiparser.TagItem
-	GalleryTorrent     = exhentaiparser.GalleryTorrent
-	GalleryTorrentInfo = exhentaiparser.GalleryTorrentInfo
+	SearchResult       = ehentaiparser.SearchResult
+	GalleryDetail      = ehentaiparser.GalleryDetail
+	TagItem            = ehentaiparser.TagItem
+	GalleryTorrent     = ehentaiparser.GalleryTorrent
+	GalleryTorrentInfo = ehentaiparser.GalleryTorrentInfo
 )
 
 // Tag preference actions. A tag is either liked (shown blue) or disliked
