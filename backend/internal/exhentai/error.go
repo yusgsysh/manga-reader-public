@@ -41,6 +41,15 @@ func HTTPStatusCode(err error) int {
 	return 0
 }
 
+// wrapParsingFailed wraps a parser error while preserving both this package's
+// ErrParsingFailed and the parser's typed sentinel errors for errors.Is.
+func wrapParsingFailed(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrParsingFailed, err)
+}
+
 // IsPermanentUpstreamError classifies errors that should not be retried.
 func IsPermanentUpstreamError(err error) bool {
 	if errors.Is(err, ErrIPBanned) || errors.Is(err, ErrSadPanda) || errors.Is(err, ErrImageTooLarge) {

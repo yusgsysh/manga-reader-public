@@ -24,6 +24,7 @@ func TestBuildNlFallbackURL(t *testing.T) {
 		{"empty onclick", "https://exhentai.org/s/abc123/3138775-1", "", ""},
 		{"non-matching onclick", "https://exhentai.org/s/abc123/3138775-1", "return somethingElse('test')", ""},
 		{"invalid URL", "://invalid", `return nl('ABC-123')`, ""},
+		{"escapes nl token in query", "https://exhentai.org/s/abc/1-1", `return nl('A+B/C=1')`, "https://exhentai.org/s/abc/1-1?nl=A%2BB%2FC%3D1"},
 	}
 
 	for _, tt := range tests {

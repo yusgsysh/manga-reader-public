@@ -2,6 +2,7 @@ package exhentai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,20 @@ func TestScrapeGalleryDetailsCachesResult(t *testing.T) {
 	}
 	if second.Title != first.Title || len(second.Tags) != len(first.Tags) {
 		t.Fatalf("cached result differs: %+v vs %+v", second, first)
+	}
+}
+
+func TestScrapeGalleryDetails_EmptyBodyIsSadPanda(t *testing.T) {
+	resetHealGate(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	_, err := ScrapeGalleryDetails(context.Background(), srv.Client(), srv.URL+"/g/123/tok")
+	if !errors.Is(err, ErrSadPanda) {
+		t.Fatalf("err = %v, want ErrSadPanda", err)
 	}
 }

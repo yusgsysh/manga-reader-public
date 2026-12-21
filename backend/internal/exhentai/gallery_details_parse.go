@@ -26,7 +26,28 @@ func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 		metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeHTTPError, status)
 		return model.GalleryDetail{}, &httpStatusError{code: status}
 	}
-	detail, class := parser.ParseGalleryDetail(galleryURL, data)
+	parseDetail := func(data []byte) (model.GalleryDetail, parser.DetailClass, error) {
+		detail, class, perr := parser.ParseGalleryDetailWithError(galleryURL, data)
+		if perr == nil {
+			return detail, class, nil
+		}
+		// Sad-panda and IP-ban documents carry no usable detail fields, so the
+		// parser reports them as empty/parse failures before authentication is
+		// classified. Match the SDK client: classify the content first and
+		// only surface the parse error for a non-authentication page.
+		switch classifyPage(data) {
+		case pageSadPanda:
+			return detail, parser.DetailSadPanda, nil
+		case pageIPBanned:
+			return detail, parser.DetailIPBanned, nil
+		}
+		return model.GalleryDetail{}, parser.DetailParseError, wrapParsingFailed(perr)
+	}
+
+	detail, class, parseErr := parseDetail(data)
+	if parseErr != nil {
+		return model.GalleryDetail{}, parseErr
+	}
 
 	if class == parser.DetailSadPanda {
 		metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeSadPanda, status)
@@ -43,7 +64,11 @@ func scrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 				metrics.ObserveClassification(metrics.Endpoint(galleryURL), metrics.OutcomeHTTPError, status)
 				return model.GalleryDetail{}, &httpStatusError{code: status}
 			}
-			detail, class = parser.ParseGalleryDetail(galleryURL, data)
+			detail, class, parseErr = parseDetail(data)
+			if parseErr != nil {
+				gate.record(false)
+				return model.GalleryDetail{}, parseErr
+			}
 			gate.record(class != parser.DetailSadPanda)
 		}
 	}

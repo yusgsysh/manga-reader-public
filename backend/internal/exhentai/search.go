@@ -80,5 +80,9 @@ func scanFirstSearchPage(ctx context.Context, client *http.Client, firstURL stri
 	if err != nil {
 		return parser.ListPage{}, err
 	}
-	return parser.ParseListPage(data, true), nil
+	p, err := parser.ParseListPageWithError(data, true)
+	if err != nil {
+		return parser.ListPage{}, wrapParsingFailed(err)
+	}
+	return p, nil
 }

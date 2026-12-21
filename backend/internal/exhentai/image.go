@@ -31,8 +31,8 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 		return "", "", &httpStatusError{code: status}
 	}
 
-	img, onclick, ok := parser.ParsePageImage(body)
-	if ok {
+	img, onclick, ok, parseErr := parser.ParsePageImageWithError(body)
+	if parseErr == nil && ok {
 		return img, BuildNlFallbackURL(pageURL, onclick), nil
 	}
 
@@ -61,9 +61,10 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 				gate.record(false)
 				return "", "", &httpStatusError{code: status}
 			}
-			if img, onclick, ok = parser.ParsePageImage(body); ok {
+			retryImg, retryOnclick, retryOK, retryErr := parser.ParsePageImageWithError(body)
+			if retryErr == nil && retryOK {
 				gate.record(true)
-				return img, BuildNlFallbackURL(pageURL, onclick), nil
+				return retryImg, BuildNlFallbackURL(pageURL, retryOnclick), nil
 			}
 			retryClass := classifyPage(body)
 			gate.record(retryClass != pageSadPanda && retryClass != pageIPBanned)
@@ -71,8 +72,14 @@ func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string
 				metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeIPBanned, status)
 				return "", "", ErrIPBanned
 			}
+			if retryErr != nil && retryClass == pageOK {
+				return "", "", wrapParsingFailed(retryErr)
+			}
 		}
 		return "", "", ErrSadPanda
+	}
+	if parseErr != nil {
+		return "", "", wrapParsingFailed(parseErr)
 	}
 
 	return "", "", fmt.Errorf("could not find image src")

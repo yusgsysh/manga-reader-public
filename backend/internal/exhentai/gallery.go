@@ -67,7 +67,10 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 		return err
 	}
 
-	total, firstURLs, firstThumbs := parser.ParseGalleryDocument(data)
+	total, firstURLs, firstThumbs, err := parser.ParseGalleryDocumentWithError(data)
+	if err != nil {
+		return wrapParsingFailed(err)
+	}
 	if total <= 0 {
 		return fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -120,7 +123,10 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 			if received >= total {
 				break
 			}
-			_, batchURLs, batchThumbs := parser.ParseGalleryDocument(pages[j])
+			_, batchURLs, batchThumbs, err := parser.ParseGalleryDocumentWithError(pages[j])
+			if err != nil {
+				return wrapParsingFailed(err)
+			}
 			if len(batchURLs) == 0 {
 				return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p+j, received, total)
 			}
@@ -146,7 +152,10 @@ func ScrapeGalleryTotal(ctx context.Context, client *http.Client, galleryURL str
 	if err != nil {
 		return 0, err
 	}
-	total, _, _ := parser.ParseGalleryDocument(data)
+	total, _, _, err := parser.ParseGalleryDocumentWithError(data)
+	if err != nil {
+		return 0, wrapParsingFailed(err)
+	}
 	if total <= 0 {
 		return 0, fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -172,7 +181,10 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, err
 	}
 
-	total, firstURLs, firstThumbs := parser.ParseGalleryDocument(data)
+	total, firstURLs, firstThumbs, err := parser.ParseGalleryDocumentWithError(data)
+	if err != nil {
+		return model.GalleryPageThumb{}, false, wrapParsingFailed(err)
+	}
 	if total > 0 && index >= total {
 		return model.GalleryPageThumb{}, false, nil
 	}
@@ -197,7 +209,10 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
-	_, _, batchThumbs := parser.ParseGalleryDocument(pageData)
+	_, _, batchThumbs, err := parser.ParseGalleryDocumentWithError(pageData)
+	if err != nil {
+		return model.GalleryPageThumb{}, false, wrapParsingFailed(err)
+	}
 	if idx := index % perPage; idx < len(batchThumbs) && batchThumbs[idx].SpriteURL != "" {
 		return batchThumbs[idx], true, nil
 	}

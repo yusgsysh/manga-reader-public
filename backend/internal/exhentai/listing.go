@@ -85,7 +85,11 @@ func fetchListingPage(ctx context.Context, client *http.Client, firstURL string,
 		if err != nil {
 			return parser.ListPage{}, err
 		}
-		return parser.ParseListPage(data, search), nil
+		p, err := parser.ParseListPageWithError(data, search)
+		if err != nil {
+			return parser.ListPage{}, wrapParsingFailed(err)
+		}
+		return p, nil
 	}
 	if page <= 0 {
 		p, err := fetch(firstURL)

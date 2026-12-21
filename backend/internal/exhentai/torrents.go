@@ -36,7 +36,11 @@ func ScrapeGalleryTorrents(ctx context.Context, client *http.Client, base, id, t
 		return nil, err
 	}
 
-	return parser.ParseGalleryTorrents(data), nil
+	torrents, err := parser.ParseGalleryTorrentsWithError(data)
+	if err != nil {
+		return nil, wrapParsingFailed(err)
+	}
+	return torrents, nil
 }
 
 // ScrapeGalleryTorrentInfo POSTs the "Information" action for one torrent and
@@ -51,7 +55,11 @@ func ScrapeGalleryTorrentInfo(ctx context.Context, client *http.Client, base, id
 		return TorrentInfoResult{}, err
 	}
 
-	return parser.ParseGalleryTorrentInfo(data), nil
+	result, err := parser.ParseGalleryTorrentInfoWithError(data)
+	if err != nil {
+		return TorrentInfoResult{}, wrapParsingFailed(err)
+	}
+	return result, nil
 }
 
 // FetchTorrent downloads a .torrent file from the upstream, live (no cache).
