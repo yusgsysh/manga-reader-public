@@ -79,17 +79,42 @@ func setListingCursor(firstURL string, page int, u string) {
 // later request for the next page can jump straight to it. Each fetched page
 // is tokenized once; the final page's scan is reused by the caller for results
 // and navigation.
-func fetchListingPage(ctx context.Context, client *http.Client, firstURL string, page int, search bool) (parser.ListPage, error) {
-	fetch := func(target string) (parser.ListPage, error) {
-		data, err := httpGetPage(ctx, client, target)
+// fetchListPage fetches one listing/search page through the SDK Client,
+// sharing the parsed page for a short window so a cold cursor walk and the
+// page-0 total fallback do not request the same URL twice. A page with no
+// result table is the upstream's empty-listing shape, not a failure.
+func fetchListPage(ctx context.Context, client *http.Client, target string, search bool) (parser.ListPage, error) {
+	mode, op := "LISTING", "gallery listing"
+	if search {
+		mode, op = "SEARCH", "search"
+	}
+	value, err := fetchOnce(ctx, client, fetchCacheKey(client, mode, target), func(fetchCtx context.Context) (any, error) {
+		p, err := sdkDo(fetchCtx, client, target, op, func(c *parser.Client) (*parser.ListPage, error) {
+			if search {
+				return c.GetSearchPage(fetchCtx, target)
+			}
+			return c.GetListingPage(fetchCtx, target)
+		})
 		if err != nil {
+			if errors.Is(err, parser.ErrUnexpectedPage) {
+				return parser.ListPage{}, nil
+			}
 			return parser.ListPage{}, err
 		}
-		p, err := parser.ParseListPageWithError(data, search)
-		if err != nil {
-			return parser.ListPage{}, wrapParsingFailed(err)
+		if p == nil {
+			return parser.ListPage{}, nil
 		}
-		return p, nil
+		return *p, nil
+	})
+	if err != nil {
+		return parser.ListPage{}, err
+	}
+	return value.(parser.ListPage), nil
+}
+
+func fetchListingPage(ctx context.Context, client *http.Client, firstURL string, page int, search bool) (parser.ListPage, error) {
+	fetch := func(target string) (parser.ListPage, error) {
+		return fetchListPage(ctx, client, target, search)
 	}
 	if page <= 0 {
 		p, err := fetch(firstURL)

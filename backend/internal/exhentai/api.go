@@ -52,7 +52,7 @@ func postGalleryMetadata(ctx context.Context, client *http.Client, gid int64, to
 		return model.GalleryMetadata{}, fmt.Errorf("%w: %v", ErrRequestFailed, err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(b))
+	req, err := upstreamRequest(ctx, "POST", apiURL, bytes.NewReader(b))
 	if err != nil {
 		return model.GalleryMetadata{}, fmt.Errorf("%w: %v", ErrRequestFailed, err)
 	}

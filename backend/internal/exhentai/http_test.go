@@ -8,7 +8,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -19,6 +18,8 @@ import (
 const sadPandaPage = `<html><head></head><body><img src="/img/sadpanda.png"></body></html>`
 
 const validPage = `<html><head><title>ok</title></head><body><div id="gdt">gallery</div></body></html>`
+
+const validImagePage = `<html><head><title>ok</title></head><body><div id="imgd"><img id="img" src="https://cdn.example/a.webp"></div></body></html>`
 
 // resetHealGate keeps the package-level retry gate from leaking between tests.
 func resetHealGate(t *testing.T) {
@@ -65,7 +66,7 @@ func TestFetchDoc_HealsStaleIgneous(t *testing.T) {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: "igneous", Value: "fresh", Path: "/"})
-		fmt.Fprint(w, validPage)
+		fmt.Fprint(w, validImagePage)
 	}))
 	defer srv.Close()
 
@@ -74,12 +75,12 @@ func TestFetchDoc_HealsStaleIgneous(t *testing.T) {
 		&http.Cookie{Name: "igneous", Value: "stale"},
 	)
 
-	data, err := fetchPage(context.Background(), client, srv.URL)
+	imgURL, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1")
 	if err != nil {
-		t.Fatalf("fetchPage: %v", err)
+		t.Fatalf("ScrapePageImageURL: %v", err)
 	}
-	if got := strings.TrimSpace(string(data)); !strings.Contains(got, "gallery") {
-		t.Errorf("page content = %q, want the retried document", got)
+	if imgURL != "https://cdn.example/a.webp" {
+		t.Errorf("imgURL = %q, want the retried document's image", imgURL)
 	}
 	if len(sent) != 2 {
 		t.Fatalf("upstream requests = %d, want 2 (sad panda then heal)", len(sent))
@@ -107,7 +108,7 @@ func TestFetchDoc_EmptyRateLimitBodyIsStatusError(t *testing.T) {
 	client := clientWithCookies(t, srv.URL,
 		&http.Cookie{Name: "igneous", Value: "fresh"},
 	)
-	_, err := fetchPage(context.Background(), client, srv.URL)
+	_, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1")
 	if err == nil {
 		t.Fatal("expected error for 429 response")
 	}
@@ -139,8 +140,8 @@ func TestFetchDoc_SadPandaWithoutIgneousDoesNotRetry(t *testing.T) {
 
 	client := clientWithCookies(t, srv.URL, &http.Cookie{Name: "ipb_member_id", Value: "1"})
 
-	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
-		t.Fatalf("fetchDoc error = %v, want ErrSadPanda", err)
+	if _, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1"); !errors.Is(err, ErrSadPanda) {
+		t.Fatalf("ScrapePageImageURL error = %v, want ErrSadPanda", err)
 	}
 	if requests != 1 {
 		t.Errorf("upstream requests = %d, want 1 (no pointless retry)", requests)
@@ -165,15 +166,15 @@ func TestFetchDoc_HealGateSuppressesRepeatRetries(t *testing.T) {
 		&http.Cookie{Name: "igneous", Value: "stale"},
 	)
 
-	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
-		t.Fatalf("first fetchDoc error = %v, want ErrSadPanda", err)
+	if _, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1"); !errors.Is(err, ErrSadPanda) {
+		t.Fatalf("first ScrapePageImageURL error = %v, want ErrSadPanda", err)
 	}
 	if requests != 2 {
 		t.Fatalf("upstream requests after first fetch = %d, want 2 (heal attempt)", requests)
 	}
 
-	if _, err := fetchPage(context.Background(), client, srv.URL); !errors.Is(err, ErrSadPanda) {
-		t.Fatalf("second fetchDoc error = %v, want ErrSadPanda", err)
+	if _, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1"); !errors.Is(err, ErrSadPanda) {
+		t.Fatalf("second ScrapePageImageURL error = %v, want ErrSadPanda", err)
 	}
 	if requests != 3 {
 		t.Errorf("upstream requests after second fetch = %d, want 3 (gate blocks the retry)", requests)

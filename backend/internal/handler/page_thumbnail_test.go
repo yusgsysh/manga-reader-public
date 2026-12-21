@@ -770,7 +770,7 @@ func galleryHTMLWithSprite(spriteURL string) string {
 // re-resolves the sprite URL from the updated gallery cache, and retries the
 // thumbnail request successfully.
 func TestCachedPageThumbnail_SpriteExpired_RefetchAndRetry(t *testing.T) {
-	const id, token = "999001", "sprite-expire-retry"
+	const id, token = "999001", "spriteexpireretry"
 
 	// 1. Seed gallery_cache with OLD sprite URL
 	db := newTestDB(t)
@@ -877,7 +877,7 @@ func TestCachedPageThumbnail_SpriteExpired_RefetchAndRetry(t *testing.T) {
 // TestCachedPageThumbnail_SpriteExpired_ConcurrentRequests tests that concurrent
 // requests for the same expired sprite only trigger one gallery refresh.
 func TestCachedPageThumbnail_SpriteExpired_ConcurrentRequests(t *testing.T) {
-	const id, token = "999002", "sprite-expire-concurrent"
+	const id, token = "999002", "spriteexpireconcurrent"
 
 	// 1. Seed gallery_cache with OLD sprite URL
 	db := newTestDB(t)

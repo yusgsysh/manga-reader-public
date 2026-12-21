@@ -54,7 +54,7 @@ func (u *prefillUpstream) handler() http.HandlerFunc {
 					return
 				}
 			}
-			img := "https://example.com/img/" + path.Base(r.URL.Path) + ".webp"
+			img := "https://example.com/img/" + path.Base(path.Dir(r.URL.Path)) + ".webp"
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, mockPageHTML(img, ""))
 			return
@@ -78,8 +78,17 @@ func (u *prefillUpstream) count() int {
 
 func pageURLs(names ...string) []string {
 	urls := make([]string, 0, len(names))
-	for _, n := range names {
-		urls = append(urls, "https://exhentai.org/s/"+n)
+	for i, n := range names {
+		token := strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, n)
+		if token == "" {
+			token = fmt.Sprintf("p%d", i+1)
+		}
+		urls = append(urls, fmt.Sprintf("https://exhentai.org/s/%s/%d-1", token, 1000+i))
 	}
 	return urls
 }
@@ -306,9 +315,9 @@ func TestPrefillStart_CompletesSerially(t *testing.T) {
 	// Pages must be fetched strictly one at a time, in input order:
 	// page HTML then image, per page.
 	want := []string{
-		"/s/s1", "/img/s1.webp",
-		"/s/s2", "/img/s2.webp",
-		"/s/s3", "/img/s3.webp",
+		"/s/s1/1000-1", "/img/s1.webp",
+		"/s/s2/1001-1", "/img/s2.webp",
+		"/s/s3/1002-1", "/img/s3.webp",
 	}
 	got := up.paths()
 	if len(got) != len(want) {
@@ -321,10 +330,10 @@ func TestPrefillStart_CompletesSerially(t *testing.T) {
 	}
 
 	// Every image must have been written to the cache.
-	for _, name := range []string{"s1", "s2", "s3"} {
-		key := imagecache.CacheKey("https://exhentai.org/s/" + name)
+	for _, pageURL := range pageURLs("s1", "s2", "s3") {
+		key := imagecache.CacheKey(pageURL)
 		if _, err := imgCache.Head(t.Context(), key); err != nil {
-			t.Errorf("cache missing for %s: %v", name, err)
+			t.Errorf("cache missing for %s: %v", pageURL, err)
 		}
 	}
 }
@@ -429,10 +438,10 @@ func TestPrefillJobs_RunSeriallyInOrder(t *testing.T) {
 	waitPrefillStatus(t, r, jobB.ID, 10*time.Second, prefillStatusCompleted)
 
 	want := []string{
-		"/s/ja1", "/img/ja1.webp",
-		"/s/ja2", "/img/ja2.webp",
-		"/s/jb1", "/img/jb1.webp",
-		"/s/jb2", "/img/jb2.webp",
+		"/s/ja1/1000-1", "/img/ja1.webp",
+		"/s/ja2/1001-1", "/img/ja2.webp",
+		"/s/jb1/1000-1", "/img/jb1.webp",
+		"/s/jb2/1001-1", "/img/jb2.webp",
 	}
 	got := up.paths()
 	if len(got) != len(want) {
@@ -917,7 +926,7 @@ func TestPrefillZip(t *testing.T) {
 	}
 
 	// Cached pages must not hit the upstream; only page 3 is fetched.
-	want := []string{"/s/z3", "/img/z3.webp"}
+	want := []string{"/s/z3/1002-1", "/img/z3.webp"}
 	got := up.paths()
 	if len(got) != len(want) {
 		t.Fatalf("upstream order = %v, want %v", got, want)

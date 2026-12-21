@@ -26,6 +26,8 @@ const (
 	// public galleries need no cookie; ExHentai requires a session.
 	SiteExHentai = "exhentai"
 	SiteEHentai  = "e-hentai"
+
+	upstreamUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
 )
 
 var ipBannedMarker = []byte("This IP address has been temporarily banned")
@@ -51,42 +53,17 @@ const (
 	maxDocBytes = 16 << 20
 )
 
-func httpGet(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+// upstreamRequest builds a raw request for the SDK-unsupported endpoints
+// (form/JSON mutations, image bytes and torrent downloads). Everything the SDK
+// Client covers goes through sdkDo instead.
+func upstreamRequest(ctx context.Context, method, target string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36")
+	req.Header.Set("User-Agent", upstreamUserAgent)
 	req.Header.Set("Referer", ExhentaiURL+"/")
-	return client.Do(req)
-}
-
-// httpGetPage fetches an upstream page body. Identical GETs are coalesced and
-// shared for a short window (see fetchOnce) so different endpoints deriving
-// data from the same page trigger one upstream request.
-func httpGetPage(ctx context.Context, client *http.Client, target string) ([]byte, error) {
-	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "GET", target), func(fetchCtx context.Context) (any, error) {
-		return fetchPage(fetchCtx, client, target)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return value.([]byte), nil
-}
-
-// httpGetPageDirect fetches a page without the short-lived dedup window. The
-// single-page thumbnail fallback uses it so it never joins a stuck shared page
-// walk; it always issues its own bounded request.
-func httpGetPageDirect(ctx context.Context, client *http.Client, target string) ([]byte, error) {
-	fetchCtx, cancel := context.WithTimeout(ctx, upstreamDocTimeout)
-	defer cancel()
-	return fetchPage(fetchCtx, client, target)
-}
-
-func fetchPage(ctx context.Context, client *http.Client, target string) ([]byte, error) {
-	return doPage(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
-		return httpGet(ctx, client, target)
-	})
+	return req, nil
 }
 
 // igneousHealCooldown is how long a failed heal suppresses further retries. A
@@ -218,8 +195,8 @@ func doPageOnce(ctx context.Context, target string, do func(context.Context) (*h
 
 // httpPostFormPage POSTs an application/x-www-form-urlencoded form and returns
 // the response body, applying the same User-Agent/Referer and auth-failure
-// checks as httpGetPage. Identical POSTs share one upstream request for a short
-// window.
+// checks as other document fetches. Identical POSTs share one upstream request
+// for a short window.
 func httpPostFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
 	key := fetchCacheKey(client, "POST", target+"\n"+form.Encode())
 	value, err := fetchOnce(ctx, client, key, func(fetchCtx context.Context) (any, error) {
@@ -233,12 +210,10 @@ func httpPostFormPage(ctx context.Context, client *http.Client, target string, f
 
 func postFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
 	return doPage(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, "POST", target, strings.NewReader(form.Encode()))
+		req, err := upstreamRequest(ctx, "POST", target, strings.NewReader(form.Encode()))
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36")
-		req.Header.Set("Referer", ExhentaiURL+"/")
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return client.Do(req)
 	})
@@ -317,22 +292,5 @@ func classifyPage(data []byte) pageClass {
 		return pageIPBanned
 	default:
 		return pageOK
-	}
-}
-
-// sadPandaCheck reports whether a body is the empty ExHentai rejection page.
-func sadPandaCheck(data []byte) bool { return classifyPage(data) == pageSadPanda }
-
-// ipBannedCheck reports whether a body carries the temporary IP-ban marker.
-func ipBannedCheck(data []byte) bool {
-	z := html.NewTokenizer(bytes.NewReader(data))
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			return false
-		}
-		if tt == html.TextToken && bytes.Contains(z.Text(), ipBannedMarker) {
-			return true
-		}
 	}
 }

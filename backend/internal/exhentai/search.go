@@ -76,13 +76,5 @@ func ScrapeSearch(ctx context.Context, client *http.Client, siteURL, keyword str
 // scanFirstSearchPage re-reads the first results page (from the short-lived
 // body cache) for its result count when a later page omitted the banner.
 func scanFirstSearchPage(ctx context.Context, client *http.Client, firstURL string) (parser.ListPage, error) {
-	data, err := httpGetPage(ctx, client, firstURL)
-	if err != nil {
-		return parser.ListPage{}, err
-	}
-	p, err := parser.ParseListPageWithError(data, true)
-	if err != nil {
-		return parser.ListPage{}, wrapParsingFailed(err)
-	}
-	return p, nil
+	return fetchListPage(ctx, client, firstURL, true)
 }

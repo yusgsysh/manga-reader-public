@@ -17,7 +17,8 @@ func listingHTML(nextHref string) string {
 	if nextHref != "" {
 		next = `<a href="` + nextHref + `">Next &gt;</a>`
 	}
-	return `<html><head><title>x</title></head><body><div class="ido">` + next + `</div></body></html>`
+	return `<html><head><title>x</title></head><body><div class="ido">` + next + `</div>` +
+		`<table class="itg gltc"><tbody><tr><th>Title</th></tr></tbody></table></body></html>`
 }
 
 func cursorServer(t *testing.T, render func(withBanner bool, nextHref string) string) (*httptest.Server, *atomic.Int32) {

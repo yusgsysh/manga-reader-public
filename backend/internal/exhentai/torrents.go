@@ -31,16 +31,23 @@ type TorrentInfoResult = parser.TorrentInfo
 // ScrapeGalleryTorrents fetches the gallery's torrents page and parses each
 // torrent block. It returns an empty slice when the gallery has no torrents.
 func ScrapeGalleryTorrents(ctx context.Context, client *http.Client, base, id, token string) ([]model.GalleryTorrent, error) {
-	data, err := httpGetPage(ctx, client, TorrentsURLAt(base, id, token))
+	galleryURL := GalleryURLAt(base, id, token)
+	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "TORRENTS", galleryURL), func(fetchCtx context.Context) (any, error) {
+		torrents, err := sdkDo(fetchCtx, client, galleryURL, "gallery torrents", func(c *parser.Client) ([]model.GalleryTorrent, error) {
+			return c.GetTorrents(fetchCtx, galleryURL)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if torrents == nil {
+			torrents = []model.GalleryTorrent{}
+		}
+		return torrents, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	torrents, err := parser.ParseGalleryTorrentsWithError(data)
-	if err != nil {
-		return nil, wrapParsingFailed(err)
-	}
-	return torrents, nil
+	return value.([]model.GalleryTorrent), nil
 }
 
 // ScrapeGalleryTorrentInfo POSTs the "Information" action for one torrent and
@@ -75,12 +82,10 @@ func FetchTorrent(ctx context.Context, client *http.Client, rawURL string) ([]by
 	ctx, cancel := context.WithTimeout(ctx, upstreamDocTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
+	req, err := upstreamRequest(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36")
-	req.Header.Set("Referer", ExhentaiURL+"/")
 
 	resp, err := client.Do(req)
 	if err != nil {

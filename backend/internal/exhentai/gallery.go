@@ -19,12 +19,54 @@ func ScrapeGalleryDetails(ctx context.Context, client *http.Client, galleryURL s
 	// components open the same gallery at once. Keyed by client so per-user
 	// sessions stay isolated.
 	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "DETAIL", galleryURL), func(fetchCtx context.Context) (any, error) {
-		return scrapeGalleryDetails(fetchCtx, client, galleryURL)
+		return sdkDo(fetchCtx, client, galleryURL, "gallery detail", func(c *parser.Client) (model.GalleryDetail, error) {
+			detail, err := c.GetGallery(fetchCtx, galleryURL)
+			if err != nil {
+				return model.GalleryDetail{}, err
+			}
+			if detail == nil {
+				return model.GalleryDetail{}, fmt.Errorf("empty gallery detail")
+			}
+			return *detail, nil
+		})
 	})
 	if err != nil {
 		return model.GalleryDetail{}, err
 	}
 	return value.(model.GalleryDetail), nil
+}
+
+// fetchGalleryPages returns the parsed gallery page-list document, sharing one
+// upstream fetch for a short window between page walks and total probes.
+func fetchGalleryPages(ctx context.Context, client *http.Client, target string) (*parser.GalleryPages, error) {
+	value, err := fetchOnce(ctx, client, fetchCacheKey(client, "PAGES", target), func(fetchCtx context.Context) (any, error) {
+		return getGalleryPages(fetchCtx, client, target)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return value.(*parser.GalleryPages), nil
+}
+
+func getGalleryPages(ctx context.Context, client *http.Client, target string) (*parser.GalleryPages, error) {
+	return sdkDo(ctx, client, target, "gallery pages", func(c *parser.Client) (*parser.GalleryPages, error) {
+		pages, err := c.GetGalleryPages(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		if pages == nil {
+			return nil, fmt.Errorf("empty gallery pages")
+		}
+		return pages, nil
+	})
+}
+
+// getGalleryPagesDirect bypasses the short-lived dedup window so a single-page
+// thumbnail fallback never joins a stuck shared page walk.
+func getGalleryPagesDirect(ctx context.Context, client *http.Client, target string) (*parser.GalleryPages, error) {
+	fetchCtx, cancel := context.WithTimeout(ctx, upstreamDocTimeout)
+	defer cancel()
+	return getGalleryPages(fetchCtx, client, target)
 }
 
 func galleryPagesWalkBudget(total int) time.Duration {
@@ -62,15 +104,12 @@ const galleryPagesFetchConcurrency = 4
 // count that overshoots total, or an emit failure (caller went away) all fail
 // the scrape. Partial results are never reported as success.
 func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL string, emit func(total int, pageURLs []string, thumbnails []model.GalleryPageThumb) error) error {
-	data, err := httpGetPage(ctx, client, galleryURL)
+	first, err := fetchGalleryPages(ctx, client, galleryURL)
 	if err != nil {
 		return err
 	}
 
-	total, firstURLs, firstThumbs, err := parser.ParseGalleryDocumentWithError(data)
-	if err != nil {
-		return wrapParsingFailed(err)
-	}
+	total, firstURLs, firstThumbs := first.Total, first.PageURLs, first.Thumbnails
 	if total <= 0 {
 		return fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
@@ -102,7 +141,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 	for p := 1; received < total; {
 		pagesLeft := (total - received + perPage - 1) / perPage
 		window := min(galleryPagesFetchConcurrency, pagesLeft)
-		pages := make([][]byte, window)
+		pages := make([]*parser.GalleryPages, window)
 		errs := make([]error, window)
 		var wg sync.WaitGroup
 		for j := 0; j < window; j++ {
@@ -111,7 +150,7 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 				defer wg.Done()
 				u, _ := url.Parse(galleryURL)
 				u.RawQuery = fmt.Sprintf("p=%d", p+j)
-				pages[j], errs[j] = httpGetPage(walkCtx, client, u.String())
+				pages[j], errs[j] = fetchGalleryPages(walkCtx, client, u.String())
 			}(j)
 		}
 		wg.Wait()
@@ -123,17 +162,14 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 			if received >= total {
 				break
 			}
-			_, batchURLs, batchThumbs, err := parser.ParseGalleryDocumentWithError(pages[j])
-			if err != nil {
-				return wrapParsingFailed(err)
-			}
-			if len(batchURLs) == 0 {
+			page := pages[j]
+			if len(page.PageURLs) == 0 {
 				return fmt.Errorf("incomplete page list: thumbnail page %d is empty, got %d of %d pages", p+j, received, total)
 			}
-			if err := emit(total, batchURLs, batchThumbs); err != nil {
+			if err := emit(total, page.PageURLs, page.Thumbnails); err != nil {
 				return err
 			}
-			received += len(batchURLs)
+			received += len(page.PageURLs)
 		}
 		p += window
 	}
@@ -148,18 +184,14 @@ func StreamGalleryPages(ctx context.Context, client *http.Client, galleryURL str
 // count without walking the thumbnail pages. It is a lightweight freshness probe
 // used to detect a page-count change against the cache.
 func ScrapeGalleryTotal(ctx context.Context, client *http.Client, galleryURL string) (int, error) {
-	data, err := httpGetPage(ctx, client, galleryURL)
+	pages, err := fetchGalleryPages(ctx, client, galleryURL)
 	if err != nil {
 		return 0, err
 	}
-	total, _, _, err := parser.ParseGalleryDocumentWithError(data)
-	if err != nil {
-		return 0, wrapParsingFailed(err)
-	}
-	if total <= 0 {
+	if pages.Total <= 0 {
 		return 0, fmt.Errorf("cannot determine gallery total: %q counter missing or invalid", ".gpc")
 	}
-	return total, nil
+	return pages.Total, nil
 }
 
 // PageURLGalleryID extracts the gallery id from an ExHentai page URL of the form
@@ -176,15 +208,11 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, nil
 	}
 
-	data, err := httpGetPageDirect(ctx, client, galleryURL)
+	first, err := getGalleryPagesDirect(ctx, client, galleryURL)
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
-
-	total, firstURLs, firstThumbs, err := parser.ParseGalleryDocumentWithError(data)
-	if err != nil {
-		return model.GalleryPageThumb{}, false, wrapParsingFailed(err)
-	}
+	total, firstURLs, firstThumbs := first.Total, first.PageURLs, first.Thumbnails
 	if total > 0 && index >= total {
 		return model.GalleryPageThumb{}, false, nil
 	}
@@ -205,16 +233,13 @@ func ScrapeGalleryPageThumb(ctx context.Context, client *http.Client, galleryURL
 		return model.GalleryPageThumb{}, false, err
 	}
 	u.RawQuery = fmt.Sprintf("p=%d", index/perPage)
-	pageData, err := httpGetPageDirect(ctx, client, u.String())
+	batch, err := getGalleryPagesDirect(ctx, client, u.String())
 	if err != nil {
 		return model.GalleryPageThumb{}, false, err
 	}
-	_, _, batchThumbs, err := parser.ParseGalleryDocumentWithError(pageData)
-	if err != nil {
-		return model.GalleryPageThumb{}, false, wrapParsingFailed(err)
-	}
-	if idx := index % perPage; idx < len(batchThumbs) && batchThumbs[idx].SpriteURL != "" {
-		return batchThumbs[idx], true, nil
+	thumbs := batch.Thumbnails
+	if idx := index % perPage; idx < len(thumbs) && thumbs[idx].SpriteURL != "" {
+		return thumbs[idx], true, nil
 	}
 	return model.GalleryPageThumb{}, false, nil
 }

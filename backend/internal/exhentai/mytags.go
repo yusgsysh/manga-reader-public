@@ -46,16 +46,9 @@ func myTagsURL(tagsetID int) string {
 // FetchMyTags GETs the My Tags page (bypassing the dedup window so a sync
 // always sees the current source state) and parses credentials + rows.
 func FetchMyTags(ctx context.Context, client *http.Client) (*MyTagsSnapshot, error) {
-	data, err := httpGetPageDirect(ctx, client, myTagsURL(0))
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := parser.ParseMyTags(data)
-	if err != nil {
-		metrics.ObserveClassification(metrics.Endpoint(myTagsURL(0)), metrics.OutcomeError, http.StatusOK)
-		return nil, fmt.Errorf("%w: %v", ErrParsingFailed, err)
-	}
-	return snapshot, nil
+	return sdkDo(ctx, client, myTagsURL(0), "my tags", func(c *parser.Client) (*MyTagsSnapshot, error) {
+		return c.GetMyTags(ctx)
+	})
 }
 
 // PauseMutations spaces consecutive My Tags writes so a full mirror does not
@@ -144,13 +137,11 @@ func SetUserTag(ctx context.Context, client *http.Client, snap *MyTagsSnapshot, 
 		return fmt.Errorf("%w: %v", ErrRequestFailed, err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", setUserTagAPIURL, bytes.NewReader(b))
+	httpReq, err := upstreamRequest(ctx, "POST", setUserTagAPIURL, bytes.NewReader(b))
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRequestFailed, err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36")
-	httpReq.Header.Set("Referer", ExhentaiURL+"/")
 
 	resp, err := client.Do(httpReq)
 	if err != nil {

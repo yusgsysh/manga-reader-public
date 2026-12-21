@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	parser "github.com/yusgsysh/e-hentai-parser"
 )
 
 // GalleryURLAt builds a gallery page URL on the given site base, so a user
@@ -195,15 +197,43 @@ func VerifySession(ctx context.Context, client *http.Client) error {
 	if client == nil {
 		return errors.New("http client is not configured")
 	}
-	data, err := httpGetPageDirect(ctx, client, ExhentaiURL+"/")
-	if err != nil {
-		return err
+	_, err := sdkDo(ctx, client, myTagsURL(0), "verify session", func(c *parser.Client) (struct{}, error) {
+		status, err := c.CheckAuth(ctx)
+		if err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, authStatusError(status)
+	})
+	return err
+}
+
+func authStatusError(status *parser.AuthStatus) error {
+	if status == nil {
+		return errors.New("empty auth status")
 	}
-	if sadPandaCheck(data) || ipBannedCheck(data) {
+	if status.Authenticated {
+		return nil
+	}
+	switch status.State {
+	case parser.AuthIPBanned:
+		return ErrIPBanned
+	case parser.AuthSessionExpired, parser.AuthNotLoggedIn:
 		return ErrSadPanda
+	case parser.AuthPermissionDenied, parser.AuthRateLimited:
+		code := status.StatusCode
+		if code == 0 {
+			code = http.StatusForbidden
+			if status.State == parser.AuthRateLimited {
+				code = http.StatusTooManyRequests
+			}
+		}
+		return &httpStatusError{code: code}
+	case parser.AuthAccessBlocked:
+		return fmt.Errorf("session verification blocked: %s", status.Reason)
+	default:
+		if status.Reason != "" {
+			return fmt.Errorf("session verification inconclusive: %s", status.Reason)
+		}
+		return errors.New("session verification inconclusive")
 	}
-	// A page without the login form / account navigation is not proof of a
-	// valid session, but ExHentai's empty sad-panda page is the authoritative
-	// rejection. Treat a non-empty document as success.
-	return nil
 }
