@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -17,36 +18,85 @@ import (
 const MaxImageBytes = 30 << 20 // 30 MiB
 
 func ScrapePageImageURL(ctx context.Context, client *http.Client, pageURL string) (imgURL string, fallbackURL string, err error) {
-	resp, err := httpGet(ctx, client, pageURL)
+	body, status, err := fetchImagePageDocument(ctx, client, pageURL)
 	if err != nil {
 		return "", "", err
 	}
-	defer resp.Body.Close()
-
 	// A non-OK status here means the page URL itself is gone (e.g. a stale
 	// cached page URL after a gallery was replaced). Surface it as a status
 	// error so callers can classify it as permanent and refresh the gallery
 	// cache, instead of the generic "could not find image src" parse failure.
-	if resp.StatusCode != http.StatusOK {
-		metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeHTTPError, resp.StatusCode)
-		return "", "", &httpStatusError{code: resp.StatusCode}
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDocBytes))
-	if err != nil {
-		return "", "", err
-	}
-	if len(body) == maxDocBytes {
-		return "", "", fmt.Errorf("upstream page exceeds %d bytes", maxDocBytes)
+	if status != http.StatusOK {
+		metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeHTTPError, status)
+		return "", "", &httpStatusError{code: status}
 	}
 
 	img, onclick, ok := parser.ParsePageImage(body)
-	if !ok {
-		return "", "", fmt.Errorf("could not find image src")
+	if ok {
+		return img, BuildNlFallbackURL(pageURL, onclick), nil
 	}
-	fallbackURL = BuildNlFallbackURL(pageURL, onclick)
 
-	return img, fallbackURL, nil
+	// A page without an image can be a session rejection or an IP ban rather
+	// than changed markup. Classify those before falling back to a generic
+	// parse error, and heal a stale igneous cookie once just like document
+	// fetches do.
+	if class := classifyPage(body); class != pageOK {
+		if class == pageIPBanned {
+			metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeIPBanned, status)
+			return "", "", ErrIPBanned
+		}
+		metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeSadPanda, status)
+		gate := healGateFor(client)
+		if gate.allow() && dropIgneous(client, pageURL) {
+			slog.Warn("exhentai rejected the igneous cookie; retrying without it",
+				"url", pageURL,
+				"hint", "the user should re-save the cookie in settings to stop the extra round trip")
+			body, status, err = fetchImagePageDocument(ctx, client, pageURL)
+			if err != nil {
+				gate.record(false)
+				return "", "", err
+			}
+			if status != http.StatusOK {
+				metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeHTTPError, status)
+				gate.record(false)
+				return "", "", &httpStatusError{code: status}
+			}
+			if img, onclick, ok = parser.ParsePageImage(body); ok {
+				gate.record(true)
+				return img, BuildNlFallbackURL(pageURL, onclick), nil
+			}
+			retryClass := classifyPage(body)
+			gate.record(retryClass != pageSadPanda && retryClass != pageIPBanned)
+			if retryClass == pageIPBanned {
+				metrics.ObserveClassification(metrics.Endpoint(pageURL), metrics.OutcomeIPBanned, status)
+				return "", "", ErrIPBanned
+			}
+		}
+		return "", "", ErrSadPanda
+	}
+
+	return "", "", fmt.Errorf("could not find image src")
+}
+
+// fetchImagePageDocument fetches one page-image document, enforcing the same
+// body cap as the other HTML fetches so a hostile page cannot buffer without
+// bound. It deliberately returns the status instead of rejecting non-200 so
+// callers can observe the classification metric for that endpoint.
+func fetchImagePageDocument(ctx context.Context, client *http.Client, target string) ([]byte, int, error) {
+	resp, err := httpGet(ctx, client, target)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDocBytes))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	if len(data) >= maxDocBytes {
+		return nil, resp.StatusCode, fmt.Errorf("upstream page exceeds %d bytes", maxDocBytes)
+	}
+	return data, resp.StatusCode, nil
 }
 
 // BuildNlFallbackURL builds the retry URL for a page whose full-size image

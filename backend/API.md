@@ -298,7 +298,7 @@ Cookie responses contain only a non-secret summary:
 - The cookie is encrypted at rest with AES-256-GCM (key derived from `JWT_SECRET`); it is never returned, logged, or shared with another user.
 - Each user gets a separate HTTP client and cookie jar; every ExHentai API/scrape request uses the current user's session.
 - The per-user `site` picks the browsing host: `e-hentai` (default) scrapes e-hentai.org, `exhentai` scrapes exhentai.org (search, listings, gallery pages, torrents; gallery ids/tokens are valid on both). The session cookie jar authenticates both hosts; with no cookie stored, e-hentai browsing is anonymous and exhentai endpoints answer `412` (precondition failed). Tag synchronisation always uses exhentai — the `s.exhentai.org` mutation API has no e-hentai equivalent.
-- `status` is `unset`, `unverified`, `valid` or `invalid`; `verify` performs one authenticated upstream request.
+- `status` is `unset`, `unverified`, `valid` or `invalid`; `verify` performs one authenticated upstream request and returns `200` with the updated summary. Authentication rejections (sad panda), IP bans and permanent upstream 4xx mark the cookie `invalid`; network failures, timeouts, `408`, `429` and upstream `5xx` return `502` without overwriting the stored status.
 
 ### 0.9 User administration (admin)
 

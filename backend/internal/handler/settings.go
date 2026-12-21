@@ -192,9 +192,13 @@ func (s *Server) handleCookieVerify(c *gin.Context) {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "load exhentai session failed"})
 		return
 	}
-	status := usercookie.StatusValid
-	if err := exhentai.VerifySession(c.Request.Context(), client); err != nil {
-		status = usercookie.StatusInvalid
+	status, conclusive := classifyCookieVerify(exhentai.VerifySession(c.Request.Context(), client))
+	if !conclusive {
+		// A timeout, network failure, rate limit or upstream 5xx says nothing
+		// about the cookie itself: keep the stored status instead of marking
+		// valid credentials invalid.
+		httpx.JSON(c, http.StatusBadGateway, gin.H{"error": "cookie verification failed: upstream unavailable"})
+		return
 	}
 	if err := svc.SetStatus(c.Request.Context(), uid, status); err != nil {
 		httpx.JSON(c, http.StatusInternalServerError, gin.H{"error": "record cookie status failed"})
@@ -206,4 +210,23 @@ func (s *Server) handleCookieVerify(c *gin.Context) {
 		return
 	}
 	httpx.JSON(c, http.StatusOK, summary)
+}
+
+// classifyCookieVerify decides whether a VerifySession error is a conclusion
+// about the account's credentials. Only authentication rejections and
+// non-transient 4xx answers mark the cookie invalid; network errors, timeouts,
+// 429 and 5xx stay inconclusive so verification does not destroy a working
+// session's status during an upstream outage.
+func classifyCookieVerify(err error) (status string, conclusive bool) {
+	if err == nil {
+		return usercookie.StatusValid, true
+	}
+	if errors.Is(err, exhentai.ErrSadPanda) || errors.Is(err, exhentai.ErrIPBanned) {
+		return usercookie.StatusInvalid, true
+	}
+	code := exhentai.HTTPStatusCode(err)
+	if code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests {
+		return usercookie.StatusInvalid, true
+	}
+	return "", false
 }

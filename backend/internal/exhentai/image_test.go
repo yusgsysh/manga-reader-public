@@ -3,9 +3,12 @@ package exhentai
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -70,6 +73,64 @@ func TestScrapePageImageURL_OKStatus(t *testing.T) {
 	}
 	if fallbackURL != "" {
 		t.Errorf("fallbackURL = %q, want empty", fallbackURL)
+	}
+}
+
+// A stale igneous cookie makes the image page return sad panda while the
+// credentials are still valid. The scrape must drop the cookie, retry once,
+// and parse the retried document instead of reporting a parse failure.
+func TestScrapePageImageURL_HealsStaleIgneous(t *testing.T) {
+	resetHealGate(t)
+
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		value := ""
+		if c, err := r.Cookie("igneous"); err == nil {
+			value = c.Value
+		}
+		mu.Lock()
+		sent = append(sent, value)
+		mu.Unlock()
+		if value == "stale" {
+			http.SetCookie(w, &http.Cookie{Name: "igneous", Value: "fresh", Path: "/"})
+			fmt.Fprint(w, sadPandaPage)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "igneous", Value: "fresh", Path: "/"})
+		fmt.Fprint(w, `<html><body><div id="imgd"><img id="img" src="https://example.com/a.webp"/></div></body></html>`)
+	}))
+	defer srv.Close()
+
+	client := clientWithCookies(t, srv.URL,
+		&http.Cookie{Name: "ipb_member_id", Value: "1"},
+		&http.Cookie{Name: "igneous", Value: "stale"},
+	)
+
+	imgURL, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1")
+	if err != nil {
+		t.Fatalf("ScrapePageImageURL: %v", err)
+	}
+	if imgURL != "https://example.com/a.webp" {
+		t.Errorf("imgURL = %q, want image URL after heal", imgURL)
+	}
+	if len(sent) != 2 || sent[0] != "stale" || sent[1] != "" {
+		t.Errorf("sent igneous values = %q, want [stale \"\"]", sent)
+	}
+}
+
+func TestScrapePageImageURL_ClassifiesIPBan(t *testing.T) {
+	resetHealGate(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><body>This IP address has been temporarily banned for excessive pageloads.</body></html>`)
+	}))
+	defer srv.Close()
+
+	_, _, err := ScrapePageImageURL(context.Background(), srv.Client(), srv.URL+"/s/abc/123-1")
+	if !errors.Is(err, ErrIPBanned) {
+		t.Fatalf("error = %v, want ErrIPBanned", err)
 	}
 }
 
