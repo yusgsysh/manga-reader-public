@@ -61,10 +61,11 @@ func getGalleryPages(ctx context.Context, client *http.Client, target string) (*
 	})
 }
 
-// getGalleryPagesDirect bypasses the short-lived dedup window so a single-page
-// thumbnail fallback never joins a stuck shared page walk.
+// getGalleryPagesDirect bypasses the short-lived dedup windows (both the parsed
+// page cache and the SDK transport's raw gallery-document cache) so a
+// single-page thumbnail fallback never joins a stuck shared page walk.
 func getGalleryPagesDirect(ctx context.Context, client *http.Client, target string) (*parser.GalleryPages, error) {
-	fetchCtx, cancel := context.WithTimeout(ctx, upstreamDocTimeout)
+	fetchCtx, cancel := context.WithTimeout(withDocCacheBypass(ctx), upstreamDocTimeout)
 	defer cancel()
 	return getGalleryPages(fetchCtx, client, target)
 }

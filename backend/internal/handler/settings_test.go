@@ -33,7 +33,7 @@ func TestClassifyCookieVerify(t *testing.T) {
 	}{
 		{"valid", nil, usercookie.StatusValid, true},
 		{"sad panda", exhentai.ErrSadPanda, usercookie.StatusInvalid, true},
-		{"ip banned", exhentai.ErrIPBanned, usercookie.StatusInvalid, true},
+		{"ip banned", exhentai.ErrIPBanned, "", false},
 		{"forbidden 4xx", scrapeStatusErr(t, http.StatusForbidden), usercookie.StatusInvalid, true},
 		{"network failure", errors.New("dial tcp: connection refused"), "", false},
 		{"timeout", context.DeadlineExceeded, "", false},

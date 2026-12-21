@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -117,6 +118,42 @@ func TestScrapePageImageURL_HealsStaleIgneous(t *testing.T) {
 	}
 	if len(sent) != 2 || sent[0] != "stale" || sent[1] != "" {
 		t.Errorf("sent igneous values = %q, want [stale \"\"]", sent)
+	}
+}
+
+// A content page without the image markup is a parse failure about changed or
+// unexpected content, not a sad-panda session rejection: the scrape must not
+// drop a valid igneous cookie, retry, or mark the error permanent.
+func TestScrapePageImageURL_UnexpectedContentIsNotSadPanda(t *testing.T) {
+	resetHealGate(t)
+
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><body><div id="content">layout changed</div></body></html>`)
+	}))
+	defer srv.Close()
+
+	client := clientWithCookies(t, srv.URL,
+		&http.Cookie{Name: "ipb_member_id", Value: "1"},
+		&http.Cookie{Name: "igneous", Value: "valid"},
+	)
+	_, _, err := ScrapePageImageURL(context.Background(), client, srv.URL+"/s/abc/123-1")
+	if err == nil {
+		t.Fatal("expected error for page without image markup")
+	}
+	if errors.Is(err, ErrSadPanda) {
+		t.Fatalf("unexpected content page classified as sad panda: %v", err)
+	}
+	if IsPermanentUpstreamError(err) {
+		t.Fatalf("content parse failure marked permanent: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("upstream requests = %d, want 1 (no igneous heal retry)", got)
+	}
+	if !hasCookie(client, srv.URL, "igneous") {
+		t.Fatal("valid igneous cookie was dropped")
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	parser "github.com/yusgsysh/e-hentai-parser"
+
 	"manga-reader/internal/metrics"
 )
 
@@ -248,6 +250,45 @@ func TestFetchCacheByteBudget(t *testing.T) {
 	fetchCacheMu.Unlock()
 	if bytesHeld != 5 {
 		t.Fatalf("bytes after replacement = %d, want 5", bytesHeld)
+	}
+}
+
+func TestFetchCacheChargesTypedValues(t *testing.T) {
+	prev := fetchCacheMaxBytes
+	fetchCacheMaxBytes = 1024
+	t.Cleanup(func() { fetchCacheMaxBytes = prev })
+	resetFetchCacheForTest()
+	t.Cleanup(resetFetchCacheForTest)
+
+	// Parsed values are not []byte, but their retained strings and slices must
+	// still count against the byte budget.
+	big := &parser.GalleryPages{
+		PageURLs: []string{strings.Repeat("a", 600), strings.Repeat("b", 600)},
+	}
+	if got := fetchEntryWeight(big); got < 1200 {
+		t.Fatalf("typed value weight = %d, want >= 1200", got)
+	}
+	setFetchEntry("typed-oversized", big)
+	if _, ok := getFetchEntry("typed-oversized"); ok || fetchCacheBytes != 0 {
+		t.Fatalf("oversized typed value retained: bytes=%d", fetchCacheBytes)
+	}
+
+	small := &parser.GalleryPages{PageURLs: []string{"/s/x/1-1"}}
+	if got := fetchEntryWeight(small); got <= len("/s/x/1-1") {
+		t.Fatalf("typed value weight = %d, want more than string payload alone", got)
+	}
+	if got := fetchEntryWeight([]byte("abc")); got != 3 {
+		t.Fatalf("byte slice weight = %d, want exact 3", got)
+	}
+	setFetchEntry("typed-small", small)
+	fetchCacheMu.Lock()
+	bytesHeld := fetchCacheBytes
+	fetchCacheMu.Unlock()
+	if want := int64(fetchEntryWeight(small)); bytesHeld != want {
+		t.Fatalf("bytes held = %d, want %d", bytesHeld, want)
+	}
+	if _, ok := getFetchEntry("typed-small"); !ok {
+		t.Fatal("small typed value should be retained")
 	}
 }
 

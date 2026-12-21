@@ -215,13 +215,13 @@ func (s *Server) handleCookieVerify(c *gin.Context) {
 // classifyCookieVerify decides whether a VerifySession error is a conclusion
 // about the account's credentials. Only authentication rejections and
 // non-transient 4xx answers mark the cookie invalid; network errors, timeouts,
-// 429 and 5xx stay inconclusive so verification does not destroy a working
-// session's status during an upstream outage.
+// IP bans, 429 and 5xx stay inconclusive so verification does not destroy a
+// working session's status during an upstream outage or temporary restriction.
 func classifyCookieVerify(err error) (status string, conclusive bool) {
 	if err == nil {
 		return usercookie.StatusValid, true
 	}
-	if errors.Is(err, exhentai.ErrSadPanda) || errors.Is(err, exhentai.ErrIPBanned) {
+	if errors.Is(err, exhentai.ErrSadPanda) {
 		return usercookie.StatusInvalid, true
 	}
 	code := exhentai.HTTPStatusCode(err)
