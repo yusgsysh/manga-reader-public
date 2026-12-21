@@ -193,21 +193,6 @@ func doPageOnce(ctx context.Context, target string, do func(context.Context) (*h
 	return data, nil
 }
 
-// httpPostFormPage POSTs an application/x-www-form-urlencoded form and returns
-// the response body, applying the same User-Agent/Referer and auth-failure
-// checks as other document fetches. Identical POSTs share one upstream request
-// for a short window.
-func httpPostFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
-	key := fetchCacheKey(client, "POST", target+"\n"+form.Encode())
-	value, err := fetchOnce(ctx, client, key, func(fetchCtx context.Context) (any, error) {
-		return postFormPage(fetchCtx, client, target, form)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return value.([]byte), nil
-}
-
 func postFormPage(ctx context.Context, client *http.Client, target string, form url.Values) ([]byte, error) {
 	return doPage(ctx, client, target, func(ctx context.Context) (*http.Response, error) {
 		req, err := upstreamRequest(ctx, "POST", target, strings.NewReader(form.Encode()))

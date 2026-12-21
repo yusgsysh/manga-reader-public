@@ -18,11 +18,6 @@ import (
 // source limits uploads to 10 MB).
 const maxTorrentBytes = 10 << 20
 
-// TorrentsURLAt is the gallery-torrents page for a gallery on the given site.
-func TorrentsURLAt(base, id, token string) string {
-	return base + "/gallerytorrents.php?gid=" + url.QueryEscape(id) + "&t=" + url.QueryEscape(token)
-}
-
 // TorrentInfoResult is the expanded "Information" view plus the raw personal
 // and redistributable download links (not exposed to API clients; the handler
 // proxies them).
@@ -50,23 +45,28 @@ func ScrapeGalleryTorrents(ctx context.Context, client *http.Client, base, id, t
 	return value.([]model.GalleryTorrent), nil
 }
 
-// ScrapeGalleryTorrentInfo POSTs the "Information" action for one torrent and
-// parses the stats/comments plus the personal and redistributable links.
+// ScrapeGalleryTorrentInfo fetches the "Information" action for one torrent
+// through the SDK and returns the stats/comments plus the personal and
+// redistributable links.
 func ScrapeGalleryTorrentInfo(ctx context.Context, client *http.Client, base, id, token, gtid string) (TorrentInfoResult, error) {
-	form := url.Values{}
-	form.Set("gtid", gtid)
-	form.Set("torrent_info", "Information")
-
-	data, err := httpPostFormPage(ctx, client, TorrentsURLAt(base, id, token), form)
+	galleryURL := GalleryURLAt(base, id, token)
+	key := fetchCacheKey(client, "TORRENTINFO", galleryURL+"\n"+gtid)
+	value, err := fetchOnce(ctx, client, key, func(fetchCtx context.Context) (any, error) {
+		return sdkDo(fetchCtx, client, galleryURL, "gallery torrent info", func(c *parser.Client) (TorrentInfoResult, error) {
+			info, err := c.GetTorrentInfo(fetchCtx, galleryURL, gtid)
+			if err != nil {
+				return TorrentInfoResult{}, err
+			}
+			if info == nil {
+				return TorrentInfoResult{}, fmt.Errorf("torrent info response is empty")
+			}
+			return *info, nil
+		})
+	})
 	if err != nil {
 		return TorrentInfoResult{}, err
 	}
-
-	result, err := parser.ParseGalleryTorrentInfoWithError(data)
-	if err != nil {
-		return TorrentInfoResult{}, wrapParsingFailed(err)
-	}
-	return result, nil
+	return value.(TorrentInfoResult), nil
 }
 
 // FetchTorrent downloads a .torrent file from the upstream, live (no cache).

@@ -206,8 +206,8 @@ github.com/ugorji/go/codec v1.3.2 h1:zkEASHHyEClGeURfgNT9PJZVfAbs9oEX9QXggwWNJbc
 github.com/ugorji/go/codec v1.3.2/go.mod h1:pRBVtBSKl77K30Bv8R2P+cLSGaTtex6fsA2Wjqmfxj4=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
-github.com/yusgsysh/e-hentai-parser v0.2.0 h1:ZpabSKjXmGaaUdylwrSZ/UEWDBhv0zxYn4WL6Sz5kFk=
-github.com/yusgsysh/e-hentai-parser v0.2.0/go.mod h1:OTYPRTOw/55cESqHt+Ql/IHVC1foDhFVZ15VxbF1f9w=
+github.com/yusgsysh/e-hentai-parser v0.3.0 h1:rvI0MZpWzHOWr0J2EWnTupiq3qoZF/mefJ7lo8LZ8qA=
+github.com/yusgsysh/e-hentai-parser v0.3.0/go.mod h1:OTYPRTOw/55cESqHt+Ql/IHVC1foDhFVZ15VxbF1f9w=
 github.com/zclconf/go-cty v1.20.0 h1:V2Mh9pu2xWPATCY7US3LnGBNSq/AAZDsqQZmmOAV7DI=
 github.com/zclconf/go-cty v1.20.0/go.mod h1:12W89jGn3JCOIQi7infWr9m80rOkb5RNYJqXMZcN4c8=
 github.com/zclconf/go-cty-debug v0.0.0-20240509010212-0d6042c53940 h1:4r45xpDWB6ZMSMNJFMOjqrGHynW3DIBuR2H9j0ug+Mo=
