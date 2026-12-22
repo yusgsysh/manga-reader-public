@@ -498,25 +498,34 @@ func (s *Server) applyTagSyncState(
 		return fmt.Errorf("start transaction: %w", err)
 	}
 
+	// Batch the pulls instead of issuing one DELETE and one INSERT per tag:
+	// a large first-time mirror would otherwise run 2N statements.
+	var deleteTags []string
+	createBuilders := make([]*ent.TagPreferenceCreate, 0, len(pulls))
 	for _, op := range pulls {
 		if op.Existing != nil {
-			if _, err := tx.TagPreference.Delete().
-				Where(tagpreference.UserIDEQ(userID), tagpreference.IDEQ(op.Existing.Tag)).
-				Exec(ctx); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("remove pulled tag %q: %w", op.Key, err)
-			}
+			deleteTags = append(deleteTags, op.Existing.Tag)
 		}
 		if op.Remote != nil {
-			if _, err := tx.TagPreference.Create().
+			createBuilders = append(createBuilders, tx.TagPreference.Create().
 				SetUserID(userID).
 				SetID(op.Remote.Tag).
 				SetAction(op.Remote.Action).
-				SetWeight(op.Remote.Weight).
-				Save(ctx); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("import pulled tag %q: %w", op.Key, err)
-			}
+				SetWeight(op.Remote.Weight))
+		}
+	}
+	if len(deleteTags) > 0 {
+		if _, err := tx.TagPreference.Delete().
+			Where(tagpreference.UserIDEQ(userID), tagpreference.IDIn(deleteTags...)).
+			Exec(ctx); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("remove pulled tags: %w", err)
+		}
+	}
+	if len(createBuilders) > 0 {
+		if _, err := tx.TagPreference.CreateBulk(createBuilders...).Save(ctx); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("import pulled tags: %w", err)
 		}
 	}
 
