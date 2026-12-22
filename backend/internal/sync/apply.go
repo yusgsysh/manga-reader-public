@@ -599,6 +599,11 @@ func ReadChangesSince(ctx context.Context, client *ent.Client, cursor int, owner
 		latest[k] = e
 	}
 
+	rows, err := fetchRows(ctx, client, order)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	changes := make([]Change, 0, len(order))
 	for _, k := range order {
 		e := latest[k]
@@ -614,10 +619,7 @@ func ReadChangesSince(ctx context.Context, client *ent.Client, cursor int, owner
 			})
 			continue
 		}
-		row, err := fetchRow(ctx, client, e.UserID, e.Entity, e.GalleryID, e.Token)
-		if err != nil {
-			return nil, 0, err
-		}
+		row := rows[k]
 		if row == nil {
 			deletedAt := e.ChangedAt
 			changes = append(changes, Change{
@@ -642,61 +644,143 @@ func ReadChangesSince(ctx context.Context, client *ent.Client, cursor int, owner
 	return changes, maxID, nil
 }
 
-func fetchRow(ctx context.Context, client *ent.Client, userID ident.UUID, entity string, galleryID int64, token string) (*Row, error) {
-	switch entity {
-	case EntityReadingProgress:
-		p, err := client.ReadingProgress.Query().
-			Where(
-				readingprogress.UserIDEQ(userID),
-				readingprogress.GalleryID(galleryID),
-				readingprogress.Token(token),
-			).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return nil, nil
+// fetchRows resolves the current rows for the coalesced outbox keys with one
+// batch query per entity type. Resolving each key with its own SELECT was an
+// N+1 query pattern: a delta carrying N changed records cost N extra queries
+// before it could be encoded. Keys whose row no longer exists are absent from
+// the returned map (and the caller downgrades them to tombstones), as are keys
+// for entities this version does not know.
+func fetchRows(ctx context.Context, client *ent.Client, keys []changeKey) (map[changeKey]*Row, error) {
+	rows := make(map[changeKey]*Row, len(keys))
+	var progressKeys, bookshelfKeys, cacheKeys []changeKey
+	for _, k := range keys {
+		switch k.entity {
+		case EntityReadingProgress:
+			progressKeys = append(progressKeys, k)
+		case EntityBookshelf:
+			bookshelfKeys = append(bookshelfKeys, k)
+		case EntityGalleryCache:
+			cacheKeys = append(cacheKeys, k)
+		}
+	}
+
+	if len(progressKeys) > 0 {
+		wanted := make(map[changeKey]struct{}, len(progressKeys))
+		users := make([]ident.UUID, 0, len(progressKeys))
+		ids := make([]int64, 0, len(progressKeys))
+		seenUsers := make(map[ident.UUID]struct{}, len(progressKeys))
+		seenIDs := make(map[int64]struct{}, len(progressKeys))
+		for _, k := range progressKeys {
+			wanted[k] = struct{}{}
+			if _, ok := seenUsers[k.userID]; !ok {
+				seenUsers[k.userID] = struct{}{}
+				users = append(users, k.userID)
 			}
+			if _, ok := seenIDs[k.galleryID]; !ok {
+				seenIDs[k.galleryID] = struct{}{}
+				ids = append(ids, k.galleryID)
+			}
+		}
+		entities, err := client.ReadingProgress.Query().
+			Where(
+				readingprogress.UserIDIn(users...),
+				readingprogress.GalleryIDIn(ids...),
+			).
+			All(ctx)
+		if err != nil {
 			return nil, fmt.Errorf("fetch reading progress: %w", err)
 		}
-		return &Row{
-			CurrentPage: p.CurrentPage,
-			Progress:    p.Progress,
-			Completed:   p.Completed,
-			CreatedAt:   p.CreatedAt,
-			UpdatedAt:   p.UpdatedAt,
-		}, nil
-	case EntityBookshelf:
-		b, err := client.Bookshelf.Query().
-			Where(
-				bookshelf.UserIDEQ(userID),
-				bookshelf.GalleryID(galleryID),
-				bookshelf.Token(token),
-			).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return nil, nil
+		for _, p := range entities {
+			k := changeKey{
+				userID:    p.UserID,
+				entity:    EntityReadingProgress,
+				galleryID: p.GalleryID,
+				token:     p.Token,
 			}
+			if _, ok := wanted[k]; !ok {
+				continue
+			}
+			rows[k] = &Row{
+				CurrentPage: p.CurrentPage,
+				Progress:    p.Progress,
+				Completed:   p.Completed,
+				CreatedAt:   p.CreatedAt,
+				UpdatedAt:   p.UpdatedAt,
+			}
+		}
+	}
+
+	if len(bookshelfKeys) > 0 {
+		wanted := make(map[changeKey]struct{}, len(bookshelfKeys))
+		users := make([]ident.UUID, 0, len(bookshelfKeys))
+		ids := make([]int64, 0, len(bookshelfKeys))
+		seenUsers := make(map[ident.UUID]struct{}, len(bookshelfKeys))
+		seenIDs := make(map[int64]struct{}, len(bookshelfKeys))
+		for _, k := range bookshelfKeys {
+			wanted[k] = struct{}{}
+			if _, ok := seenUsers[k.userID]; !ok {
+				seenUsers[k.userID] = struct{}{}
+				users = append(users, k.userID)
+			}
+			if _, ok := seenIDs[k.galleryID]; !ok {
+				seenIDs[k.galleryID] = struct{}{}
+				ids = append(ids, k.galleryID)
+			}
+		}
+		entities, err := client.Bookshelf.Query().
+			Where(
+				bookshelf.UserIDIn(users...),
+				bookshelf.GalleryIDIn(ids...),
+			).
+			All(ctx)
+		if err != nil {
 			return nil, fmt.Errorf("fetch bookshelf: %w", err)
 		}
-		return &Row{CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}, nil
-	case EntityGalleryCache:
-		g, err := client.GalleryCache.Query().
-			Where(
-				gallerycache.GalleryID(galleryID),
-				gallerycache.Token(token),
-			).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return nil, nil
+		for _, b := range entities {
+			k := changeKey{
+				userID:    b.UserID,
+				entity:    EntityBookshelf,
+				galleryID: b.GalleryID,
+				token:     b.Token,
 			}
+			if _, ok := wanted[k]; !ok {
+				continue
+			}
+			rows[k] = &Row{CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
+		}
+	}
+
+	if len(cacheKeys) > 0 {
+		type galleryRef struct {
+			galleryID int64
+			token     string
+		}
+		wanted := make(map[galleryRef][]changeKey, len(cacheKeys))
+		ids := make([]int64, 0, len(cacheKeys))
+		seenIDs := make(map[int64]struct{}, len(cacheKeys))
+		for _, k := range cacheKeys {
+			ref := galleryRef{galleryID: k.galleryID, token: k.token}
+			wanted[ref] = append(wanted[ref], k)
+			if _, ok := seenIDs[k.galleryID]; !ok {
+				seenIDs[k.galleryID] = struct{}{}
+				ids = append(ids, k.galleryID)
+			}
+		}
+		entities, err := client.GalleryCache.Query().
+			Where(gallerycache.GalleryIDIn(ids...)).
+			All(ctx)
+		if err != nil {
 			return nil, fmt.Errorf("fetch gallery cache: %w", err)
 		}
-		return galleryCacheRow(g), nil
-	default:
-		return nil, nil
+		for _, g := range entities {
+			ref := galleryRef{galleryID: g.GalleryID, token: g.Token}
+			for _, k := range wanted[ref] {
+				rows[k] = galleryCacheRow(g)
+			}
+		}
 	}
+
+	return rows, nil
 }
 
 // galleryCacheRow converts a stored cache row into the wire representation.
